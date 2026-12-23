@@ -44,8 +44,9 @@ a:focus-visible {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 20px 0;
-  border-bottom: 1px solid var(--line);
+  padding: 14px 0;
+  border-bottom: 1px solid #ffffff14;
+  font-family: ui-sans-serif, system-ui, sans-serif;
 }
 
 .brand,
@@ -57,27 +58,23 @@ a:focus-visible {
 }
 
 .brand {
-  font-size: 19px;
-  font-weight: 700;
+  gap: 8px;
+  font-size: 18px;
+  font-weight: 550;
+  letter-spacing: -0.035em;
 }
 
 .brand-mark {
-  display: grid;
-  place-items: center;
-  width: 38px;
-  height: 38px;
-  border: 1px solid #58412d;
-  border-radius: 8px;
-  background: #211a12;
+  width: 40px;
+  height: auto;
   color: var(--amber);
-  font: 600 13px var(--font-mono);
-  text-transform: uppercase;
 }
 
 .source-link {
   gap: 6px;
   color: var(--muted);
-  font: 13px var(--font-mono);
+  font-size: 14px;
+  font-weight: 500;
 }
 
 .source-link:hover {

@@ -1,68 +1,27 @@
 import { isTextEntryTarget } from "../navigation/shortcutTargets.js";
 
+import { getCelestialBodies, getMoons, getPlanets, getSun, findCelestialBodyByName } from "../core/state.js";
+import { ORBIT_SCALE_FACTOR } from "../core/config.js";
+import { selectObject } from "./index.js";
+import { drawDiameters } from "./explore.js";
+
 const INSTANCE_KEY = "__solarSystemLearningTools";
 
-const PLANET_FALLBACKS = [
-  "Sun",
-  "Mercury",
-  "Venus",
-  "Earth",
-  "Mars",
-  "Jupiter",
-  "Saturn",
-  "Uranus",
-  "Neptune",
-];
-
 const TOUR_STOPS = [
-  {
-    title: "Inner planets",
-    body: "Start close to the Sun and compare the compact rocky worlds. Mercury, Venus, Earth, and Mars sit in the warm inner system where orbital periods are short.",
-    selectPlanet: "Mercury",
-    focusSelector: "#planetNav",
-  },
-  {
-    title: "Earth and Moon",
-    body: "Earth is the reference point for many measurements. Select the Moon here to show how a natural satellite shares a planet-centered neighborhood while following its own orbit.",
-    selectPlanet: "Earth",
-    selectMoon: "Moon",
-    focusSelector: "#moonNav",
-    ensureMoonLabels: true,
-  },
-  {
-    title: "Mars and the belt",
-    body: "Mars marks the outer edge of the rocky planet region. The asteroid belt begins the transition toward the giant planets and helps show how the system is organized by distance.",
-    selectPlanet: "Mars",
-    focusSelector: "#highlightAsteroidBeltBtn",
-    showAsteroidBelt: true,
-    highlightAsteroidBelt: true,
-  },
-  {
-    title: "Jupiter",
-    body: "Jupiter dominates the middle solar system. Its gravity shapes nearby small bodies, and its moon system works like a miniature solar system.",
-    selectPlanet: "Jupiter",
-    focusSelector: "#planetNav",
-  },
-  {
-    title: "Saturn",
-    body: "Saturn shows how rings and moons can make a giant planet into a full system of material, not just a single object.",
-    selectPlanet: "Saturn",
-    focusSelector: "#planetNav",
-  },
-  {
-    title: "Outer planets",
-    body: "Uranus and Neptune are distant ice giants. Their wide spacing makes the scale of the outer solar system easier to notice.",
-    selectPlanet: "Neptune",
-    focusSelector: "#topDownBtn",
-    useTopDownView: true,
-  },
-  {
-    title: "Scale lesson",
-    body: "Planets-to-scale mode keeps every planet and moon at its true size relative to the others: Jupiter is eleven Earths across, and the Moon a quarter of one. The Sun would be ten Jupiters across, so it is drawn smaller and not to scale. Orbital spacing uses a separate scale.",
-    selectPlanet: "Earth",
-    focusSelector: "#toggleScaleModeBtn",
-    setRelativeScale: true,
-  },
+  { title: "Inner planets", view: "inner",
+    body: "Trace the four orbits closest to the Sun. Watch Mercury gain on Earth, then compare their speeds." },
+  { title: "Earth and Moon", planet: "Earth", view: "system",
+    body: "Follow the Moon around Earth. Drag to tilt the orbit, or select the Moon for a closer look. The orbit is enlarged for visibility." },
+  { title: "Mars and the belt", planet: "Mars", view: "belt",
+    body: "Look beyond the orbit of Mars. The highlighted belt lies between the paths of Mars and Jupiter." },
+  { title: "Jupiter and its moons", planet: "Jupiter", view: "system",
+    body: "Find Io and Callisto. Which one completes a circuit first? The inner moons are slowed down for visibility." },
+  { title: "Saturn", planet: "Saturn",
+    body: "Drag around Saturn until its rings look edge-on. How does their apparent width change as you orbit?" },
+  { title: "Outer planets", planet: "Neptune", view: "outer",
+    body: "Compare the wide gap between Uranus and Neptune with the four orbits clustered near the Sun." },
+  { title: "Earth and Jupiter", planet: "Earth", view: "sizes",
+    body: "How many Earths fit across Jupiter? Both diameters below use the same scale." },
 ];
 
 function getDocument() {
@@ -106,87 +65,12 @@ function normalizeText(value) {
   return String(value || "").trim().toLowerCase();
 }
 
-function getLabelTextForControl(control) {
-  const doc = getDocument();
-  if (!doc || !control?.id) return "";
-  const label = doc.querySelector(`label[for="${control.id}"]`);
-  return label?.textContent?.replace(/:/g, "").trim() || "";
-}
-
-function getSelectableOptions(select, kind) {
-  if (!select) return [];
-
-  return Array.from(select.options)
-    // Placeholder rows ("Select Body...") have empty values and are not destinations.
-    .filter((option) => normalizeText(option.value) !== "" && !option.disabled)
-    .map((option) => {
-      const optgroup = option.closest("optgroup");
-      const labelText = getLabelTextForControl(select);
-      const currentPlanet = kind === "moon" ? byId("planetNav")?.value : "";
-      return {
-        kind,
-        name: option.value || option.textContent.trim(),
-        label: option.textContent.trim(),
-        group: optgroup?.label || currentPlanet || labelText || (kind === "moon" ? "Moon" : "Body"),
-        select,
-      };
-    });
-}
-
 function getBodyResults() {
-  const planetNav = byId("planetNav");
-  const moonNav = byId("moonNav");
-  const planetResults = getSelectableOptions(planetNav, "planet");
-  const moonResults = moonNav && !moonNav.disabled ? getSelectableOptions(moonNav, "moon") : [];
-
-  if (planetResults.length > 0) {
-    return [...planetResults, ...moonResults];
-  }
-
-  return PLANET_FALLBACKS.map((name) => ({
-    kind: name === "Sun" ? "star" : "planet",
-    name,
-    label: name,
-    group: name === "Sun" ? "Star" : "Planet",
-    select: planetNav,
-  }));
-}
-
-function dispatchSelect(select, name) {
-  if (!select || !name) return false;
-
-  const expected = normalizeText(name);
-  const option = Array.from(select.options).find((candidate) => {
-    return normalizeText(candidate.value) === expected || normalizeText(candidate.textContent) === expected;
+  return [getSun(), ...getPlanets(), ...getMoons()].map(body => {
+    const { name, type, parentPlanetName } = body.userData;
+    const group = parentPlanetName ?? (type === "star" ? "Star" : "Planet");
+    return { name, kind: type, group, body };
   });
-
-  if (!option) return false;
-
-  select.value = option.value;
-  select.dispatchEvent(new Event("change", { bubbles: true }));
-  return true;
-}
-
-function clickButtonWhen(button, predicate) {
-  if (!button || button.disabled) return false;
-  if (typeof predicate === "function" && !predicate(button)) return false;
-  button.click();
-  return true;
-}
-
-function ensurePressed(button, pressed) {
-  if (!button || button.disabled) return false;
-  const current = button.getAttribute("aria-pressed") === "true";
-  if (current === pressed) return false;
-  button.click();
-  return true;
-}
-
-function ensureCheckbox(checkbox, checked) {
-  if (!checkbox || checkbox.disabled || checkbox.checked === checked) return false;
-  checkbox.checked = checked;
-  checkbox.dispatchEvent(new Event("change", { bubbles: true }));
-  return true;
 }
 
 function createTextBlock(className, text) {
@@ -224,10 +108,11 @@ function buildCommandPalette(api) {
     className: "learning-tools-input",
     attributes: {
       type: "search",
+      "aria-label": "Search the Sun, planets and moons",
       autocomplete: "off",
       autocapitalize: "none",
       spellcheck: "false",
-      placeholder: "Search Sun, planets, and available moons",
+      placeholder: "Search the Sun, planets and moons",
       role: "combobox",
       "aria-autocomplete": "list",
       "aria-expanded": "false",
@@ -265,6 +150,7 @@ function renderPaletteResults(state) {
     return normalizeText(result.name).includes(query) || normalizeText(result.group).includes(query);
   });
 
+  filtered.sort((a, b) => Number(normalizeText(b.name) === query) - Number(normalizeText(a.name) === query));
   state.renderedResults = filtered;
   state.selectedIndex = Math.min(state.selectedIndex, Math.max(0, filtered.length - 1));
   clearChildren(state.results);
@@ -272,7 +158,7 @@ function renderPaletteResults(state) {
   if (filtered.length === 0) {
     const empty = createElement("li", {
       className: "learning-tools-empty",
-      text: "No matching body is available in the current controls.",
+      text: "No matching planet or moon. Try another name.",
     });
     state.results.appendChild(empty);
     return;
@@ -319,11 +205,10 @@ function choosePaletteResult(state, index = state.selectedIndex) {
   const result = state.renderedResults[index];
   if (!result) return false;
 
-  const selected = dispatchSelect(result.select, result.name);
-  if (selected) {
-    state.api.closeCommandPalette();
-  }
-  return selected;
+  state.api.closeCommandPalette();
+  state.api.endTour();
+  selectObject(result.body);
+  return true;
 }
 
 function buildTourPanel(api) {
@@ -373,9 +258,11 @@ function buildTourPanel(api) {
   });
 
   actions.append(closeButton, previousButton, nextButton);
-  content.append(count, title, body, actions);
+  const figure = createElement("div", { className: "tour-figure" });
+  figure.innerHTML = '<svg viewBox="0 0 560 244" aria-label="Diameters at one scale"></svg><div></div>';
+  content.append(count, title, body, figure, actions);
   panel.appendChild(content);
-  doc.body.appendChild(launcher);
+  byId("metadataDock").appendChild(launcher);
   (byId("inspectionDock") || doc.body).appendChild(panel);
 
   launcher.addEventListener("click", () => api.startTour());
@@ -385,6 +272,7 @@ function buildTourPanel(api) {
 
   return {
     launcher,
+    figure,
     panel,
     count,
     title,
@@ -395,80 +283,24 @@ function buildTourPanel(api) {
   };
 }
 
-function clearTourFocus(instance) {
-  if (instance.focusedControl) {
-    instance.focusedControl.removeAttribute("data-learning-focus");
-    instance.focusedControl = null;
-  }
-}
-
-function focusTourControl(instance, selector) {
-  const doc = getDocument();
-  clearTourFocus(instance);
-  if (!doc || !selector) return;
-
-  const control = doc.querySelector(selector);
-  if (!control) return;
-
-  // Tour controls stay available inside the compact, collapsible control groups.
-  for (let parent = control.parentElement; parent; parent = parent.parentElement) {
-    if (parent.tagName === "DETAILS") parent.open = true;
-  }
-  const menuToggle = byId("menuToggle");
-  if (window.innerWidth > 768 && byId("menuContainer")?.contains(control) && menuToggle?.getAttribute("aria-expanded") === "false") {
-    menuToggle.click();
-  }
-  control.setAttribute("data-learning-focus", "true");
-  if (typeof control.scrollIntoView === "function") {
-    control.scrollIntoView({ block: "nearest", inline: "nearest" });
-  }
-  instance.focusedControl = control;
-}
-
 function applyTourStop(instance, index) {
   const stop = TOUR_STOPS[index];
-  if (!stop) return;
-
-  const planetNav = byId("planetNav");
-  const moonNav = byId("moonNav");
-
-  if (stop.selectPlanet) {
-    dispatchSelect(planetNav, stop.selectPlanet);
+  const { modes } = instance.options;
+  const planet = findCelestialBodyByName(stop.planet, getCelestialBodies());
+  modes.layers.set({ ...instance.initialLayers, planetLabels: true, moonLabels: false,
+    orbits: true, belt: stop.view === "belt" || instance.initialLayers.belt, highlight: stop.view === "belt" });
+  if (stop.view === "inner") modes.presets.inner();
+  else if (stop.view === "system") modes.system(planet);
+  else {
+    selectObject(planet);
+    if (stop.view === "belt") modes.presets.topDown(5.7 * ORBIT_SCALE_FACTOR);
+    if (stop.view === "outer") modes.presets.topDown(32 * ORBIT_SCALE_FACTOR);
   }
-
-  if (stop.selectMoon) {
-    dispatchSelect(moonNav, stop.selectMoon);
+  const figure = instance.tour.figure;
+  figure.hidden = stop.view !== "sizes";
+  if (!figure.hidden) {
+    drawDiameters(["Earth", "Jupiter"], figure.querySelector("svg"), figure.querySelector("div"), "tour");
   }
-
-  if (stop.ensureMoonLabels) {
-    ensurePressed(byId("toggleMoonLabelsBtn"), true);
-  }
-
-  if (stop.showAsteroidBelt) {
-    clickButtonWhen(byId("toggleAsteroidBeltBtn"), (button) => {
-      return normalizeText(button.textContent).includes("show asteroid belt");
-    });
-  }
-
-  if (stop.highlightAsteroidBelt) {
-    clickButtonWhen(byId("highlightAsteroidBeltBtn"), (button) => {
-      return normalizeText(button.textContent).startsWith("highlight asteroid belt");
-    });
-  }
-
-  if (stop.useTopDownView) {
-    clickButtonWhen(byId("topDownBtn"));
-  }
-
-  if (stop.setRelativeScale) {
-    ensurePressed(byId("toggleScaleModeBtn"), true);
-  }
-
-  if (stop.showOrbitalPlanes) {
-    ensureCheckbox(byId("planesCheckbox"), true);
-  }
-
-  focusTourControl(instance, stop.focusSelector);
 }
 
 function renderTourPanel(instance) {
@@ -476,6 +308,7 @@ function renderTourPanel(instance) {
   if (!stop) return;
 
   instance.tour.panel.hidden = false;
+  instance.tour.panel.scrollTop = 0;
   instance.tour.launcher.setAttribute("aria-expanded", "true");
   instance.tour.count.textContent = `Stop ${instance.tourIndex + 1} of ${TOUR_STOPS.length}`;
   instance.tour.title.textContent = stop.title;
@@ -500,9 +333,9 @@ function initNow(options = {}) {
     tour: null,
     tourIndex: 0,
     tourActive: false,
-    focusedControl: null,
+    initialLayers: null,
     listeners: [],
-    observer: null,
+
     options,
   };
 
@@ -544,6 +377,7 @@ function initNow(options = {}) {
     },
 
     startTour(startIndex = 0) {
+      if (!instance.tourActive) instance.initialLayers = options.modes.layers.read();
       instance.tourActive = true;
       instance.tourIndex = Math.min(Math.max(Number(startIndex) || 0, 0), TOUR_STOPS.length - 1);
       renderTourPanel(instance);
@@ -569,11 +403,13 @@ function initNow(options = {}) {
     },
 
     endTour() {
-      if (!instance.tour) return false;
+      if (!instance.tourActive) return false;
       instance.tourActive = false;
       instance.tour.panel.hidden = true;
       instance.tour.launcher.setAttribute("aria-expanded", "false");
-      clearTourFocus(instance);
+      options.modes.layers.set(instance.initialLayers);
+      instance.initialLayers = null;
+      instance.tour.launcher.focus({ preventScroll: true });
       return true;
     },
 
@@ -584,10 +420,6 @@ function initNow(options = {}) {
         target.removeEventListener(type, handler, listenerOptions);
       });
       instance.listeners = [];
-      if (instance.observer) {
-        instance.observer.disconnect();
-        instance.observer = null;
-      }
       instance.commandPalette?.overlay.remove();
       instance.tour?.launcher.remove();
       instance.tour?.panel.remove();
@@ -618,7 +450,10 @@ function initNow(options = {}) {
       ((event.ctrlKey || event.metaKey) && normalizeText(event.key) === "k");
 
     if (paletteOpen) {
-      if (event.key === "Escape") {
+      if (event.key === "Tab") {
+        event.preventDefault();
+        instance.commandPalette.input.focus();
+      } else if (event.key === "Escape") {
         event.preventDefault();
         api.closeCommandPalette();
       } else if (event.key === "ArrowDown") {
@@ -634,7 +469,7 @@ function initNow(options = {}) {
       return;
     }
 
-    if (!shortcutPressed || isTextEntryTarget(event.target)) return;
+    if (doc.querySelector("dialog[open]") || !shortcutPressed || isTextEntryTarget(event.target)) return;
     event.preventDefault();
     api.openCommandPalette();
   });
@@ -650,18 +485,7 @@ function initNow(options = {}) {
     }
   });
 
-  ["planetNav", "moonNav"].forEach((id) => {
-    const control = byId(id);
-    if (control) {
-      addListener(control, "change", () => api.refreshCommandPalette());
-    }
-  });
-
-  const moonNav = byId("moonNav");
-  if (moonNav && "MutationObserver" in win) {
-    instance.observer = new MutationObserver(() => api.refreshCommandPalette());
-    instance.observer.observe(moonNav, { childList: true, subtree: true, attributes: true });
-  }
+  addListener(byId("findBody"), "click", () => api.openCommandPalette());
 
   win[INSTANCE_KEY] = { api, instance };
   return api;

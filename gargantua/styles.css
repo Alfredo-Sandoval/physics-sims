@@ -1,3 +1,5 @@
+@import "../shared/tools.css";
+
 :root {
     color-scheme: dark;
     --bg-0: #020202;
@@ -5,7 +7,7 @@
     --line: rgba(255, 255, 255, 0.08);
     --line-hover: rgba(255, 255, 255, 0.16);
     --ink: rgba(255, 255, 255, 0.88);
-    --muted: rgba(255, 255, 255, 0.44);
+    --muted: rgba(255, 255, 255, 0.73);
     --val: rgba(255, 255, 255, 0.72);
     --surface: rgba(0, 0, 0, 0.52);
     --safe-top: env(safe-area-inset-top, 0px);
@@ -22,7 +24,7 @@ body {
     overflow: hidden;
     background: var(--bg-0);
     color: var(--ink);
-    font-family: -apple-system, "Segoe UI", system-ui, sans-serif;
+    font-family: "Chakra Petch", system-ui, sans-serif;
     font-size: 12px;
     -webkit-text-size-adjust: 100%;
 }
@@ -446,8 +448,25 @@ button.secondary { color: var(--muted); }
     }
     .hud {
         transform: none;
-        transition-property: opacity, visibility;
+        transition: none;
     }
     .hud.is-open { transform: none; }
     .hud.is-open ~ .toolbar .hud-toggle { transform: none; }
+}
+
+.lab-actions { display:flex; gap:6px; align-items:center; position:sticky; top:0; z-index:1; background:#10151bf5; padding:6px; border-radius:10px; }
+.lab-actions select { font:inherit; background:#1e252f; color:inherit; border:1px solid var(--line); padding:8px; border-radius:7px; }
+.lab-actions button[aria-pressed=true] { color:#9ff6eb; border-color:#9ff6eb; }
+#hudClose { margin-left:auto; }
+#comparison:not([hidden]) { position:fixed; top:max(60px, 8%); width:100%; display:flex; pointer-events:none; }
+#comparison span { width:50%; text-align:center; font:13px system-ui; }
+#probe, #physicsNotes { position:fixed; right:12px; top:64px; width:min(310px,90vw); padding:16px; border:1px solid #ffffff38; border-radius:14px; background:#0b111bee; line-height:1.5; font-size:14px; z-index:3; max-height:65dvh; overflow:auto; }
+#probe svg, #physicsNotes svg { display:block; width:100%; }
+#probe button, #physicsNotes button { float:right; }
+#physicsNotes p, #probe small, #physicsNotes small { display:block; margin-top:10px; color:#c3d4e4; }
+@media (max-width: 720px), (max-height:540px) {
+    .hud { max-height:34dvh; }
+    .lab-actions { top:-12px; }
+    .lab-actions button { min-height:36px; padding:6px; }
+    .lab-actions select { max-width:105px; }
 }

@@ -19,8 +19,8 @@ export const ZOOM = {
 /* Camera helpers ------------------------------------------------------- */
 export const ORIGIN_VECTOR = new THREE.Vector3(0, 0, 0);
 export const DEFAULT_CAMERA_DISTANCE = 150; // when nothing selected
-export const PLANET_CAMERA_DISTANCE_MULTIPLIER = 8; // ≈ radius × 8
-export const MOON_CAMERA_DISTANCE_MULTIPLIER = 4; // ≈ radius × 4
+export const PLANET_CAMERA_DISTANCE_MULTIPLIER = 4.15;
+export const MOON_CAMERA_DISTANCE_MULTIPLIER = 3.8;
 export const CAMERA_FOLLOW_LERP_FACTOR = 10; // higher = snappier
 
 /* Basic sizes ---------------------------------------------------------- */
@@ -35,11 +35,10 @@ export const EARTH_RADIUS_KM = 6378.1366; // JPL equatorial radius (km) for info
 
 /* Colours -------------------------------------------------------------- */
 export const ORBIT_LINE_COLOR = 0x5d6f91; // Brighter slate-blue for clearer orbit readability
-export const SELECTED_HIGHLIGHT_COLOR = 0x00ffff;
+export const SELECTED_HIGHLIGHT_COLOR = 0xffbd50;
 export const SUN_EMISSIVE_COLOR = 0xffddaa;
 
 /* Selection/Outline ---------------------------------------------------- */
-export const OUTLINE_SCALE = 1.12; // Keep selection outline outside atmosphere shells
 export const SELECTION_OUTLINE_OPACITY = 0.35; // Keep selection visible without overpowering atmosphere
 
 /* Scale factors -------------------------------------------------------- */
@@ -70,7 +69,7 @@ export const MOON_PERIOD_COMPRESSION = 0.2;
 /* Planetary rings (visual only) --------------------------------------- */
 export const SATURN_RING_INNER_RADIUS_FACTOR = 1.15;
 export const SATURN_RING_OUTER_RADIUS_FACTOR = 2.2;
-export const SATURN_RING_OPACITY = 1.0; // Make fully opaque for visibility
+export const SATURN_RING_OPACITY = 0.88;
 export const RING_MIN_INNER_RADIUS_FACTOR = 1.02;
 export const RING_MIN_WIDTH_FACTOR = 0.03;
 export const RING_MIN_OPACITY = 0.08;
@@ -201,7 +200,7 @@ export const MAX_TEXTURE_SIZE = 1024; // Preserve more detail when zooming in
 export const STARFIELD_RADIUS = 5000;
 // Multiplies the sky map toward naked-eye brightness: a black sky, a faint grey
 // Milky Way, and stars as points.
-export const STARFIELD_SKY_COLOR = 0x808080;
+export const STARFIELD_SKY_COLOR = 0x505050;
 
 /* Orbit visual hierarchy ---------------------------------------------- */
 export const ORBIT_MAX_VISUAL_DISTANCE_AU = 30.5;
@@ -233,8 +232,8 @@ export function formatSimulationRate(simulationSpeed) {
 
 /* Lighting ------------------------------------------------------------- */
 export const AMBIENT_LIGHT_INTENSITY = 0.06;
-export const SUN_POINT_LIGHT_INTENSITY = 7;
-export const SUN_POINT_LIGHT_DECAY = 0.8;
+export const SUN_POINT_LIGHT_INTENSITY = 3.5;
+export const SUN_POINT_LIGHT_DECAY = 0.16; // Compress distance falloff so the outer planets stay legible.
 export const SUN_GLOW_LIGHT_INTENSITY = 3;
 export const SUN_GLOW_LIGHT_DISTANCE = 300;
 export const SUN_GLOW_LIGHT_DECAY = 1.0;
@@ -245,7 +244,7 @@ export const HEMI_LIGHT_GROUND_COLOR = 0x030303;
 export const SUN_EMISSIVE_INTENSITY = 1.2;
 
 export const BOUNCE_LIGHT_INTENSITY = 0.08;
-export const INSPECTION_LIGHT_INTENSITY = 1.8;
+export const INSPECTION_LIGHT_INTENSITY = 0.14;
 
 /* Tone mapping --------------------------------------------------------- */
 export const TONE_MAPPING_EXPOSURE_MIN = 0.7;

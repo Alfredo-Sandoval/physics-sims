@@ -1,17 +1,15 @@
-import { on } from "../core/events.js";
+import { on, emit } from "../core/events.js";
 import { rememberView, hasPreviousView, restorePreviousView, clearViewHistory } from "../navigation/history.js";
-import { getFollowTarget, cancelCameraFraming } from "../core/state.js";
 import * as THREE from "three";
 import * as CONSTANTS from "../core/config.js";
 import { selectObject, deselectObject } from "./index.js";
-import { findCelestialBodyByName } from "../core/state.js";
-import { getSelectedObject, getCamera, getControls, getRenderer, updateFollowTarget,
-  stopCameraFollow, setSelectedObject } from "../core/state.js";
+import { getSelectedObject, getCamera, getControls, getRenderer, getFollowTarget, getState,
+  updateFollowTarget, stopCameraFollow, cancelCameraFraming, findCelestialBodyByName } from "../core/state.js";
 import { initPlaybackControls, cleanupPlaybackControls } from "./playback.js";
 import { getInnerSystemCameraPosition } from "../rendering/scene.js";
+import { setLabelVisibility } from "./labels.js";
 
 let navigationSubscriptions = [];
-let orbitLinesVisible = true;
 let selectionChangeHandler;
 let panelListeners;
 const SCALE_MODE_ENHANCED = "enhanced";
@@ -57,7 +55,7 @@ function applyScaleModeToScene(scene, mode) {
 
   const selected = getSelectedObject();
   if (selected && getFollowTarget() === selected) {
-    updateFollowTarget(selected);
+    updateFollowTarget(selected, undefined, getState().systemView);
   }
 }
 
@@ -66,8 +64,8 @@ function applyScaleMode(scaleModeBtn, scaleIndicator, scene, mode) {
   const isRelativeMode = activeMode === SCALE_MODE_RELATIVE;
   const modeLabel = isRelativeMode ? "Planets to Scale" : "Enhanced";
   const indicatorText = isRelativeMode
-    ? "Scale Mode: Planets to Scale (Sun not to scale)"
-    : "Scale Mode: Enhanced Visibility";
+    ? "Relative sizes (Sun not to scale)"
+    : "Enhanced scale";
 
   document.body.dataset.scaleMode = activeMode;
   document.documentElement.dataset.scaleMode = activeMode;
@@ -101,33 +99,23 @@ function applyFocusMode(focusModeBtn, enabled) {
   return isEnabled;
 }
 
-/* ---------------------------------------------------------------------- */
-/*                       Public API                                       */
-/* ---------------------------------------------------------------------- */
-export function setupUIControls(planetConfigs, selectable, scene) {
-  panelListeners?.abort();
-  panelListeners = new AbortController();
-  initPlaybackControls();
-  const orbitLines = [];
-  scene?.traverse((object) => { if (object.userData?.isOrbitLine) orbitLines.push(object); });
-  const syncOrbitLines = () => {
-    const selected = getSelectedObject();
-    const planetName = selected?.userData.type === "moon"
-      ? selected.userData.parentPlanetName : selected?.userData.name;
-    for (const line of orbitLines) {
-      line.visible = orbitLinesVisible && (!line.userData.isMoonOrbit || line.userData.parentPlanetName === planetName);
-    }
-  };
-  listen(window, "solar-system:selection-changed", syncOrbitLines);
-  syncOrbitLines();
+function setupNavigation(planetConfigs, selectable, layers) {
   const back = document.getElementById("backViewBtn");
   const follow = document.getElementById("trackBodyBtn");
+  const system = document.getElementById("systemBtn");
+  const motion = document.getElementById("motionNote");
   const syncNavigation = () => {
     back.disabled = !hasPreviousView();
     const selected = getSelectedObject();
     const tracking = Boolean(selected && getFollowTarget() === selected);
+    motion.hidden = !selected || selected.userData.type === "star";
+    const lunar = selected?.userData.type === "moon" || getState().systemView;
+    motion.textContent = lunar ? "Illustrative moon orbits and spin" : "Illustrative spin";
     follow.disabled = !selected;
-    follow.textContent = selected ? `${tracking ? "Following" : "Follow"} ${selected.userData.name}` : "Follow selected body";
+    const action = tracking ? "Following" : "Follow";
+    follow.querySelector("span").textContent = action;
+    follow.setAttribute("aria-label", action + " " + (selected?.userData.name ?? "selected body"));
+    system.hidden = !selected?.userData.config?.moons?.length && selected?.userData.type !== "moon";
     follow.setAttribute("aria-pressed", String(tracking));
   };
   navigationSubscriptions.forEach((unsubscribe) => unsubscribe());
@@ -138,13 +126,25 @@ export function setupUIControls(planetConfigs, selectable, scene) {
     const selected = getSelectedObject();
     if (!selected) return;
     if (getFollowTarget() === selected) stopCameraFollow();
-    else { updateFollowTarget(selected); cancelCameraFraming(); }
+    else {
+      const center = selected.getWorldPosition(new THREE.Vector3()).project(getCamera());
+      updateFollowTarget(selected);
+      // Keep a deliberate pan or zoom only while the target is still visible.
+      if (Math.abs(center.x) < 1 && Math.abs(center.y) < 1 && Math.abs(center.z) < 1) cancelCameraFraming();
+    }
     syncNavigation();
   });
+  listen(system, "click", () => {
+    const selected = getSelectedObject();
+    if (!selected) return;
+    const name = selected.userData.parentPlanetName ?? selected.userData.name;
+    frameSystem(findCelestialBodyByName(name, selectable), layers);
+  });
   syncNavigation();
+  setupDropdowns(planetConfigs, selectable);
+}
 
-
-  /* Planet navigation dropdown ---------------------------------------- */
+function setupDropdowns(planetConfigs, selectable) {
   const planetNav = document.getElementById("planetNav");
   const moonNav = document.getElementById("moonNav");
 
@@ -200,40 +200,21 @@ export function setupUIControls(planetConfigs, selectable, scene) {
   };
   listen(window, "solar-system:selection-changed", selectionChangeHandler);
 
-  if (planetNav) {
-    listen(planetNav, "change", () => {
-      const name = planetNav.value;
-      if (!name) {
-        updateMoonDropdown(null);
-        return;
-      }
-      const obj = findCelestialBodyByName(name, selectable);
-      if (obj) {
-        selectObject(obj);
-        setSelectedObject(obj);
-        // Start following the selected object
-        updateFollowTarget(obj);
-        // Update moon dropdown for this planet
-        updateMoonDropdown(name);
-      }
+  for (const select of [planetNav, moonNav]) {
+    listen(select, "change", () => {
+      const body = findCelestialBodyByName(select.value, selectable);
+      if (body) selectObject(body);
     });
   }
+}
 
-  /* Moon navigation dropdown ------------------------------------------- */
-  if (moonNav) {
-    listen(moonNav, "change", () => {
-      const name = moonNav.value;
-      if (!name) return;
-      const obj = findCelestialBodyByName(name, selectable);
-      if (obj) {
-        selectObject(obj);
-        setSelectedObject(obj);
-        // Start following the selected moon
-        updateFollowTarget(obj);
-      }
-    });
-  }
+function frameSystem(planet, layers) {
+  selectObject(planet);
+  layers.set({ ...layers.read(), moonLabels: true, planetLabels: true, orbits: true });
+  updateFollowTarget(planet, undefined, true);
+}
 
+function setupCameraPresets(planetConfigs) {
   // OrbitControls only reads camera.up at construction, so every preset keeps +Y up.
   const getFitDistance = (camera, radius) => {
     const halfFov = Math.atan(Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * Math.min(1, camera.aspect));
@@ -259,10 +240,21 @@ export function setupUIControls(planetConfigs, selectable, scene) {
     controlsRef.enableDamping = damping;
   };
 
-  listen(document.getElementById("resetCameraBtn"), "click", () => {
+  for (const [id, factor] of [["zoomIn", 0.75], ["zoomOut", 1 / 0.75]]) {
+    listen(document.getElementById(id), "click", () => {
+      const { target } = getControls();
+      const camera = getCamera();
+      cancelCameraFraming();
+      camera.position.sub(target).multiplyScalar(factor).add(target);
+      getControls().update();
+      emit("render");
+    });
+  }
+  function inner() {
     const camera = getCamera();
     if (camera) setCameraView(getInnerSystemCameraPosition(camera));
-  });
+  }
+  listen(document.getElementById("resetCameraBtn"), "click", inner);
   listen(document.getElementById("wholeSystemBtn"), "click", () => {
     const camera = getCamera();
     if (!camera) return;
@@ -273,206 +265,161 @@ export function setupUIControls(planetConfigs, selectable, scene) {
   // View from ecliptic north (+Y); +X is screen-right, prograde is CCW. A tiny +Z
   // offset keeps screen-up on −Z without leaving OrbitControls at its pole singularity.
   // A selected body stays selected and in view.
-  listen(document.getElementById("topDownBtn"), "click", () => {
+  function topDown(radius = 0) {
     const camera = getCamera();
     if (!camera) return;
     const selected = getSelectedObject();
     const selectedRadius = selected ? selected.getWorldPosition(new THREE.Vector3()).length() * 1.15 : 0;
-    const distance = Math.max(camera.position.length(), CONSTANTS.DEFAULT_CAMERA_DISTANCE,
-      getFitDistance(camera, selectedRadius));
+    const distance = radius ? getFitDistance(camera, radius) :
+      Math.max(camera.position.length(), CONSTANTS.DEFAULT_CAMERA_DISTANCE, getFitDistance(camera, selectedRadius));
     setCameraView(new THREE.Vector3(0, distance, distance * 2e-6), { keepSelection: true });
+  }
+  listen(document.getElementById("topDownBtn"), "click", () => topDown());
+  return { inner, topDown };
+}
+
+function highlightBelt(asteroidBelt, asteroidBeltHighlighted) {
+  // The belt switches representation as the camera moves. Tint all levels together.
+  asteroidBelt.userData.highlighted = asteroidBeltHighlighted;
+  const impostor = asteroidBelt.getObjectByName("AsteroidBeltImpostor");
+  if (impostor && impostor.material) {
+    if (asteroidBeltHighlighted) {
+      impostor.material.color.setHex(0xff8c42);
+      impostor.material.opacity = 0.07;
+    } else {
+      impostor.material.color.setHex(0x88837a);
+      impostor.material.opacity = 0.16;
+    }
+  }
+
+  // Toggle emissive glow on all asteroid materials
+  if (asteroidBelt.userData?.materials) {
+    asteroidBelt.userData.materials.forEach((material) => {
+      if (asteroidBeltHighlighted) {
+        material.emissive.setHex(0x8b4513);
+        material.emissiveIntensity = 0.4;
+      } else {
+        material.emissive.setHex(0x000000);
+        material.emissiveIntensity = 0;
+      }
+    });
+  }
+
+  const dustMaterial = asteroidBelt.userData?.dustMaterial;
+  if (dustMaterial) {
+    dustMaterial.color.setHex(asteroidBeltHighlighted ? 0xffc375 : 0xffffff);
+    dustMaterial.opacity = asteroidBeltHighlighted ? 0.95 : 0.35;
+    dustMaterial.size = asteroidBeltHighlighted ? 3.2 : 1.2;
+    if (dustMaterial.sizeAttenuation === asteroidBeltHighlighted) {
+      dustMaterial.sizeAttenuation = !asteroidBeltHighlighted;
+      dustMaterial.needsUpdate = true;
+    }
+  }
+
+  // Toggle glow on named asteroids
+  if (asteroidBelt.userData?.namedAsteroids) {
+    asteroidBelt.userData.namedAsteroids.forEach((asteroid) => {
+      if (asteroid.material) {
+        if (asteroidBeltHighlighted) {
+          asteroid.material.emissive.setHex(0xff8c42);
+          asteroid.material.emissiveIntensity = 0.7;
+        } else {
+          asteroid.material.emissive.setHex(0x000000);
+          asteroid.material.emissiveIntensity = 0;
+        }
+      }
+    });
+  }
+}
+
+function setupLayers(scene) {
+  const paths = [], planes = [];
+  scene.traverse(object => {
+    if (object.userData.isOrbitLine) paths.push(object);
+    if (object.userData.isOrbitalPlane) planes.push(object);
   });
-
-  /* Toggle orbit‑lines ------------------------------------------------- */
-  const toggleOrbitsBtn = document.getElementById("toggleOrbitsBtn");
-  if (toggleOrbitsBtn && scene) {
-    toggleOrbitsBtn.textContent = orbitLinesVisible ? "Hide Orbits" : "Show Orbits";
-    listen(toggleOrbitsBtn, "click", () => {
-      orbitLinesVisible = !orbitLinesVisible;
-      syncOrbitLines();
-      toggleOrbitsBtn.textContent = orbitLinesVisible ? "Hide Orbits" : "Show Orbits";
-    });
-  }
-
-  /* Asteroid Belt toggles ---------------------------------------------- */
-  let asteroidBeltHighlighted = false;
-  const toggleAsteroidBeltBtn = document.getElementById("toggleAsteroidBeltBtn");
-  const highlightAsteroidBeltBtn = document.getElementById("highlightAsteroidBeltBtn");
-  const syncAsteroidBeltControls = () => {
-    if (!scene) return;
-    const asteroidBelt = scene.getObjectByName("AsteroidBelt");
-    if (!asteroidBelt) {
-      if (toggleAsteroidBeltBtn) {
-        toggleAsteroidBeltBtn.disabled = true;
-        toggleAsteroidBeltBtn.textContent = "Asteroid Belt Unavailable";
-      }
-      if (highlightAsteroidBeltBtn) {
-        highlightAsteroidBeltBtn.disabled = true;
-      }
-      return;
-    }
-    const visible = asteroidBelt.visible !== false;
-    if (toggleAsteroidBeltBtn) {
-      toggleAsteroidBeltBtn.disabled = false;
-      toggleAsteroidBeltBtn.textContent = visible ? "Hide Asteroid Belt" : "Show Asteroid Belt";
-    }
-    if (highlightAsteroidBeltBtn) {
-      highlightAsteroidBeltBtn.disabled = !visible;
-      highlightAsteroidBeltBtn.textContent = asteroidBeltHighlighted
-        ? "Un-highlight Asteroid Belt"
-        : "Highlight Asteroid Belt";
-    }
+  const belt = scene.getObjectByName("AsteroidBelt");
+  const renderer = getRenderer();
+  const buttons = {
+    orbits: ["toggleOrbitsBtn", "Orbits"],
+    planetLabels: ["togglePlanetLabelsBtn", "Planet Labels"],
+    moonLabels: ["toggleMoonLabelsBtn", "Moon Labels"],
+    belt: ["toggleAsteroidBeltBtn", "Asteroid Belt"],
+    highlight: ["highlightAsteroidBeltBtn", "Highlight Asteroid Belt"],
   };
-
-  if (toggleAsteroidBeltBtn && scene) {
-    syncAsteroidBeltControls();
-    listen(toggleAsteroidBeltBtn, "click", () => {
-      const asteroidBelt = scene.getObjectByName("AsteroidBelt");
-      if (!asteroidBelt) {
-        console.warn("Asteroid belt not found");
-        syncAsteroidBeltControls();
-        return;
-      }
-      asteroidBelt.visible = !asteroidBelt.visible;
-      if (asteroidBelt.userData) {
-        asteroidBelt.userData.lastUpdateMs = 0;
-      }
-      syncAsteroidBeltControls();
-    });
+  const checks = { planes: "planesCheckbox", shadows: "shadowsCheckbox" };
+  let state;
+  function syncPaths() {
+    const selected = getSelectedObject()?.userData;
+    const name = selected?.parentPlanetName ?? selected?.name;
+    for (const path of paths) {
+      path.visible = state.orbits && (!path.userData.isMoonOrbit || path.userData.parentPlanetName === name);
+    }
   }
-
-  /* Highlight Asteroid Belt -------------------------------------------- */
-  if (highlightAsteroidBeltBtn && scene) {
-    syncAsteroidBeltControls();
-    listen(highlightAsteroidBeltBtn, "click", () => {
-      asteroidBeltHighlighted = !asteroidBeltHighlighted;
-
-      // Find the asteroid belt
-      const asteroidBelt = scene.getObjectByName("AsteroidBelt");
-      if (!asteroidBelt) {
-        console.warn("Asteroid belt not found");
-        return;
-      }
-
-      // Toggle highlight on impostor ring (visible when zoomed out)
-      const impostor = asteroidBelt.getObjectByName("AsteroidBeltImpostor");
-      if (impostor && impostor.material) {
-        if (asteroidBeltHighlighted) {
-          impostor.material.color.setHex(0xff8c42);
-          impostor.material.opacity = 0.35;
-        } else {
-          impostor.material.color.setHex(0x88837a);
-          impostor.material.opacity = 0.16;
-        }
-      }
-
-      // Toggle emissive glow on all asteroid materials
-      if (asteroidBelt.userData?.materials) {
-        asteroidBelt.userData.materials.forEach((material) => {
-          if (asteroidBeltHighlighted) {
-            material.emissive.setHex(0x8b4513);
-            material.emissiveIntensity = 0.4;
-          } else {
-            material.emissive.setHex(0x000000);
-            material.emissiveIntensity = 0;
-          }
-        });
-      }
-
-      const dustMaterial = asteroidBelt.userData?.dustMaterial;
-      if (dustMaterial) {
-        if (asteroidBeltHighlighted) {
-          dustMaterial.color.setHex(0xffb36a);
-          dustMaterial.opacity = 0.55;
-        } else {
-          dustMaterial.color.setHex(0x9a8f84);
-          dustMaterial.opacity = 0.35;
-        }
-      }
-
-      // Toggle glow on named asteroids
-      if (asteroidBelt.userData?.namedAsteroids) {
-        asteroidBelt.userData.namedAsteroids.forEach((asteroid) => {
-          if (asteroid.material) {
-            if (asteroidBeltHighlighted) {
-              asteroid.material.emissive.setHex(0xff8c42);
-              asteroid.material.emissiveIntensity = 0.7;
-            } else {
-              asteroid.material.emissive.setHex(0x000000);
-              asteroid.material.emissiveIntensity = 0;
-            }
-          }
-        });
-      }
-
-      syncAsteroidBeltControls();
-    });
+  function set(next) {
+    if (belt) {
+      if (state?.belt !== next.belt) belt.userData.lastUpdateMs = 0;
+      belt.visible = next.belt;
+      if (state?.highlight !== next.highlight) highlightBelt(belt, next.highlight);
+    }
+    if (state?.shadows !== next.shadows) {
+      renderer.shadowMap.enabled = next.shadows;
+      renderer.shadowMap.needsUpdate = true;
+    }
+    state = { ...next };
+    for (const plane of planes) plane.visible = state.planes;
+    syncPaths();
+    setLabelVisibility(state.planetLabels, state.moonLabels);
+    for (const [key, [id, label]] of Object.entries(buttons)) {
+      const button = document.getElementById(id);
+      button.textContent = label;
+      button.setAttribute("aria-pressed", String(state[key]));
+      button.disabled = (key === "belt" && !belt) || (key === "highlight" && (!belt || !state.belt));
+    }
+    for (const [key, id] of Object.entries(checks)) document.getElementById(id).checked = state[key];
+    emit("render");
   }
-
-  /* Labels toggle ------------------------------------------------------ */
-  /* Orbital planes toggle --------------------------------------------- */
-  const setPlanes = (vis) => {
-    if (!scene) return;
-    scene.traverse((o) => {
-      if (o.userData?.isOrbitalPlane) o.visible = vis;
-    });
-  };
-
-  // Hide orbital planes by default
-  setPlanes(false);
-
-  // Set up checkbox toggle if it exists
-  const planesCheckbox = document.getElementById("planesCheckbox");
-  if (planesCheckbox) {
-    planesCheckbox.checked = false;
-    listen(planesCheckbox, "change", () => setPlanes(planesCheckbox.checked));
+  set({ orbits: true, planetLabels: true, moonLabels: false, belt: Boolean(belt?.visible),
+    highlight: false, planes: false, shadows: false });
+  listen(window, "solar-system:selection-changed", syncPaths);
+  for (const [key, [id]] of Object.entries(buttons)) {
+    listen(document.getElementById(id), "click", () => set({ ...state, [key]: !state[key] }));
   }
-
-  /* Shadows toggle ---------------------------------------------------- */
-  const shadowsCheckbox = document.getElementById("shadowsCheckbox");
-  if (shadowsCheckbox) {
-    // Off by default — shadows are expensive and barely visible in a space scene
-    shadowsCheckbox.checked = false;
-    const renderer = getRenderer();
-    if (renderer) renderer.shadowMap.enabled = false;
-
-    listen(shadowsCheckbox, "change", () => {
-      const r = getRenderer();
-      if (!r) return;
-      r.shadowMap.enabled = shadowsCheckbox.checked;
-      r.shadowMap.needsUpdate = true;
-    });
+  for (const [key, id] of Object.entries(checks)) {
+    listen(document.getElementById(id), "change", event => set({ ...state, [key]: event.target.checked }));
   }
+  return { read: () => ({ ...state }), set };
+}
 
+export function setupUIControls(planetConfigs, selectable, scene) {
+  panelListeners?.abort();
+  panelListeners = new AbortController();
+  initPlaybackControls();
+  const layers = setupLayers(scene);
+  setupNavigation(planetConfigs, selectable, layers);
+  const presets = setupCameraPresets(planetConfigs);
   /* Scale/focus UI mode toggles ---------------------------------------- */
   const scaleModeBtn = document.getElementById("toggleScaleModeBtn");
   const scaleIndicator = document.getElementById("scaleIndicator");
   const focusModeBtn = document.getElementById("toggleFocusModeBtn");
 
-  let activeScaleMode = applyScaleMode(
-    scaleModeBtn,
-    scaleIndicator,
-    scene,
-    SCALE_MODE_ENHANCED
-  );
-  let focusModeEnabled = applyFocusMode(focusModeBtn, false);
-
-  if (scaleModeBtn) {
-    listen(scaleModeBtn, "click", () => {
-      activeScaleMode = applyScaleMode(
-        scaleModeBtn,
-        scaleIndicator,
-        scene,
-        activeScaleMode === SCALE_MODE_ENHANCED ? SCALE_MODE_RELATIVE : SCALE_MODE_ENHANCED
-      );
-    });
+  let activeScaleMode, focusModeEnabled;
+  function setModes(scale, focus) {
+    activeScaleMode = applyScaleMode(scaleModeBtn, scaleIndicator, scene, scale);
+    focusModeEnabled = applyFocusMode(focusModeBtn, focus);
   }
-
-  if (focusModeBtn) {
-    listen(focusModeBtn, "click", () => {
-      focusModeEnabled = applyFocusMode(focusModeBtn, !focusModeEnabled);
-    });
-  }
+  setModes(SCALE_MODE_ENHANCED, false);
+  listen(scaleModeBtn, "click", () => {
+    const mode = activeScaleMode === SCALE_MODE_ENHANCED ? SCALE_MODE_RELATIVE : SCALE_MODE_ENHANCED;
+    activeScaleMode = applyScaleMode(scaleModeBtn, scaleIndicator, scene, mode);
+  });
+  listen(focusModeBtn, "click", () => {
+    focusModeEnabled = applyFocusMode(focusModeBtn, !focusModeEnabled);
+  });
+  return {
+    read: () => ({ scale: activeScaleMode, focus: focusModeEnabled, layers: layers.read() }),
+    set: setModes, layers, presets, system: planet => frameSystem(planet, layers),
+  };
 }
 
 export function cleanupControls() {

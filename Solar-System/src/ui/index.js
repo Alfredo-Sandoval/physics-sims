@@ -11,16 +11,11 @@ import { initTelemetry, cleanupTelemetry } from "./telemetry.js";
 export { buildInitialLabels, updatePlanetLabels, updateLabelsVisibility } from "./labels.js";
 export { updateInfoFollow } from "./bodyDetails.js";
 export { setEpochLabel, setFrameLabel, setEpochDate, setEphemerisMetadata,
-  updateDayCounter, updateUIDisplay } from "./telemetry.js";
+  updateDayCounter, updateUIDisplay, updateScaleBar } from "./telemetry.js";
 
 const outlineMeshes = new Map(); // Object3D → outline Mesh
 // Outlines share body geometry; the detail controller owns its disposal.
 const OUTLINE_RENDER_ORDER = 2;
-const OUTLINE_SCALE_MIN = 1.02;
-const OUTLINE_SCALE_MAX = 1.12;
-const OUTLINE_THICKNESS_MIN = 0.02;
-const OUTLINE_THICKNESS_MAX = 0.18;
-const OUTLINE_THICKNESS_FACTOR = 0.05;
 
 export function initUI() {
   initBodyDetails(deselectObject);
@@ -29,27 +24,6 @@ export function initUI() {
   initTelemetry();
 }
 
-function getMeshRadius(mesh) {
-  const geom = mesh?.geometry;
-  if (geom?.parameters?.radius) return geom.parameters.radius;
-  if (geom && !geom.boundingSphere && typeof geom.computeBoundingSphere === "function") {
-    geom.computeBoundingSphere();
-  }
-  if (geom?.boundingSphere?.radius) return geom.boundingSphere.radius;
-  if (Number.isFinite(mesh?.userData?.displayRadius)) return mesh.userData.displayRadius;
-  return 1;
-}
-
-function getOutlineBaseScale(mesh) {
-  const radius = Math.max(0.05, getMeshRadius(mesh));
-  const thickness = THREE.MathUtils.clamp(
-    radius * OUTLINE_THICKNESS_FACTOR,
-    OUTLINE_THICKNESS_MIN,
-    OUTLINE_THICKNESS_MAX
-  );
-  const scale = 1 + thickness / radius;
-  return THREE.MathUtils.clamp(scale, OUTLINE_SCALE_MIN, OUTLINE_SCALE_MAX);
-}
 export function updateOutlines() {
   outlineMeshes.forEach((outline, obj) => {
     if (!outline || !obj) {
@@ -80,11 +54,7 @@ export function updateOutlines() {
     }
 
     outline.geometry = mesh.geometry;
-    const baseScale = getOutlineBaseScale(mesh);
-    outline.userData.baseScale = baseScale;
-    if (!outline.userData.isAnimating) {
-      outline.scale.setScalar(baseScale);
-    }
+    outline.visible = mesh.userData.detailLevel !== "high" && !document.body.classList.contains("presenting");
   });
 }
 export function selectObject(obj, follow = true, { remember = true } = {}) {
@@ -106,17 +76,15 @@ export function selectObject(obj, follow = true, { remember = true } = {}) {
     const outlineMat = new THREE.MeshBasicMaterial({
       color: CONSTANTS.SELECTED_HIGHLIGHT_COLOR,
       transparent: true,
-      opacity: 0.7,
+      opacity: CONSTANTS.SELECTION_OUTLINE_OPACITY,
       depthWrite: false,
       side: THREE.BackSide,
     });
 
     const outline = new THREE.Mesh(outlineGeom, outlineMat);
-    const baseScale = getOutlineBaseScale(mesh);
-    outline.userData.baseScale = baseScale;
     outline.renderOrder = OUTLINE_RENDER_ORDER;
     outline.raycast = () => {};
-    outline.scale.setScalar(baseScale);
+    outline.scale.setScalar(1.025);
     outline.position.set(0, 0, 0);
     outline.rotation.set(0, 0, 0);
 

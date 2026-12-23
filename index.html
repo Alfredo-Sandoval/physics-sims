@@ -7,20 +7,24 @@
       name="description"
       content="Explore the Solar System, change the shape of a gravity well, and see how a spinning black hole bends light."
     />
-    <title>physics-sims</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap"
-      rel="stylesheet"
-    />
+    <title>Physics Sims</title>
+    <link rel="stylesheet" href="./shared/fonts.css" />
     <link rel="stylesheet" href="./launcher.css" />
   </head>
   <body>
     <header class="topbar shell">
       <a class="brand" href="./">
-        <span class="brand-mark" aria-hidden="true">ps</span>
-        physics-sims
+        <svg class="brand-mark" viewBox="0 0 44 36" aria-hidden="true">
+          <g transform="rotate(-32 22 18)" fill="currentColor">
+            <mask id="planet">
+              <circle cx="22" cy="18" r="11" fill="white" />
+              <path d="M1 18a21 5.5 0 0 0 42 0" fill="none" stroke="black" stroke-width="5" />
+            </mask>
+            <circle cx="22" cy="18" r="11" mask="url(#planet)" />
+            <ellipse cx="22" cy="18" rx="21" ry="5.5" fill="none" stroke="currentColor" stroke-width="1.7" />
+          </g>
+        </svg>
+        Physics Sims
       </a>
       <a class="source-link" href="https://github.com/Alfredo-Sandoval/physics-sims">
         GitHub <span aria-hidden="true">↗</span>
@@ -39,7 +43,7 @@
           <div class="sim-copy">
             <h2 id="solar-title">Solar System</h2>
             <p id="solar-description">
-              Visit planets and moons, follow their orbits, and see where the planets were on a date you choose.
+              Tour the planets, compare their sizes and follow three spacecraft on their journeys through the Solar System.
             </p>
             <span class="open-link" aria-hidden="true">Open simulation <span>→</span></span>
           </div>
@@ -50,7 +54,7 @@
           <div class="sim-copy">
             <h2 id="relativity-title">Spacetime Curvature</h2>
             <p id="relativity-description">
-              Change the central and orbiting masses and watch their gravity wells overlap on a deforming grid.
+              Launch a binary system, bend an orbit into a rosette or watch two bodies spiral together.
             </p>
             <span class="open-link" aria-hidden="true">Open simulation <span>→</span></span>
           </div>
@@ -61,7 +65,7 @@
           <div class="sim-copy">
             <h2 id="gargantua-title">Gargantua</h2>
             <p id="gargantua-description">
-              Tilt your view around a spinning black hole and see how bent light reveals the far side of its accretion disk.
+              Trace a ray past a spinning black hole and compare how motion and gravity change the light from its disk.
             </p>
             <span class="open-link" aria-hidden="true">Open simulation <span>→</span></span>
           </div>

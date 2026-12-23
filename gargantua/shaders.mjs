@@ -31,13 +31,9 @@ export const fragmentShader = `
     const float PI = 3.14159265359;
     const float TAU = 6.28318530718;
     const float MASS = 0.5;
-    const int MAX_STEPS = 180;
-    const float STEP_SCALE = 0.1;
-    // Weak-field gravitomagnetic coupling for light, fitted against exact Kerr
-    // equatorial photon orbits (within ~2% for spin <= 0.9). Forward in time the
-    // coefficient is -4; rays here run backward from the camera, and the term is
-    // odd in velocity, so the sign flips.
-    const float FRAME_DRAG = 4.0;
+    // Prograde escape paths can wind many times near the critical curve at spin 0.998.
+    const int MAX_STEPS = 640;
+    uniform bool compareViews;
     const float DISK_SPIN_RATE = 3.0;
     const float FLOW_PERIOD = 18.0;
     const float EXPOSURE = 1.7;
@@ -100,21 +96,40 @@ export const fragmentShader = `
         return pow(clamp(vec3(r, g, b), 0.0, 1.0), vec3(2.2));
     }
 
-    // Photon acceleration in Cartesian form. The first term traces exact
-    // Schwarzschild null geodesics (Binet equation); the second adds frame
-    // dragging from the hole's angular momentum J = chi M^2 z.
-    vec3 photonAcceleration(vec3 p, vec3 v) {
-        float r2 = dot(p, p);
-        float r = sqrt(r2);
-        vec3 h = cross(p, v);
-        vec3 accel = -1.5 * dot(h, h) * p / (r2 * r2 * r);
-
-        float angularMomentum = spin * MASS * MASS;
-        vec3 n = p / r;
-        vec3 gravitomagnetic = (3.0 * angularMomentum * n.z * n - vec3(0.0, 0.0, angularMomentum)) / (r2 * r);
-        return accel + FRAME_DRAG * cross(v, gravitomagnetic);
+    // Gralla & Lupsasca (2020), arXiv:1910.12881, Eqs. 6–8. Integrate
+    // u = 1/r and the unit angular direction in past-directed Mino time.
+    // Factoring out the radial azimuth term avoids dividing by sin²θ near a pole.
+    vec4 kerrAcceleration(vec4 y, vec4 constants) {
+        float u = y.w;
+        float a2 = constants.x, b2 = constants.y;
+        vec3 angular = -(b2 + 2.0*a2*y.z*y.z)*y.xyz;
+        angular.z += a2*y.z;
+        return vec4(angular, u*(a2-b2 + u*(1.5*constants.z - 2.0*a2*constants.w*u)));
     }
 
+    float dragging(float u, float a, float lambda) {
+        return -a*u*(1.0-a*lambda*u) / max(1.0-u+a*a*u*u,1e-6);
+    }
+
+    vec3 rotateZ(vec3 n, float angle) {
+        float c = cos(angle), s = sin(angle);
+        return vec3(c*n.x-s*n.y,s*n.x+c*n.y,n.z);
+    }
+
+    void stepKerr(inout vec4 y, inout vec4 v, inout float twist,
+                  vec4 constants, float a, float lambda, float h) {
+        vec4 k1 = kerrAcceleration(y,constants);
+        vec4 y2 = y + 0.5*h*v;
+        vec4 k2 = kerrAcceleration(y2,constants);
+        vec4 y3 = y2 + 0.25*h*h*k1;
+        vec4 k3 = kerrAcceleration(y3,constants);
+        vec4 y4 = y + h*v + 0.5*h*h*k2;
+        vec4 k4 = kerrAcceleration(y4,constants);
+        twist += h/6.0 * (dragging(y.w,a,lambda) + 2.0*dragging(y2.w,a,lambda)
+                + 2.0*dragging(y3.w,a,lambda) + dragging(y4.w,a,lambda));
+        y += h*v + h*h/6.0 * (k1+k2+k3);
+        v += h/6.0 * (k1+2.0*k2+2.0*k3+k4);
+    }
     // Kerr prograde circular orbit (Boyer-Lindquist): angular velocity.
     float orbitalOmega(float r) {
         float a = spin * MASS;
@@ -186,32 +201,31 @@ export const fragmentShader = `
     // thin slab of marginally optically thick gas: its optical depth along the
     // ray grows as 1/cos of the angle to the disk normal, so the thin outer
     // wisps glow brightly edge-on but barely register when seen face-on.
-    vec4 shadeDisk(vec3 hit, vec3 dir, float footprint, float lambda, float observerShift) {
+    vec4 shadeDisk(vec3 hit, float mu, float footprint, float shift, float look) {
         float r = length(hit.xy);
         if (r < diskInner || r > diskOuter) {
             return vec4(0.0);
         }
 
-        // Novikov-Thorne temperature profile, normalized to 1 at its peak
+        // Illustrative zero-torque thin disk with a small temperature floor
         // (r = 49/36 of the inner edge). At zero realism the temperature is
         // uniform, as for the film's cooled 4500 K disk.
         float rPeak = diskInner * 49.0 / 36.0;
         float zeroTorque = max(1.0 - sqrt(diskInner / r), 0.0) * 7.0;
         float profile = pow(r / rPeak, -0.75) * pow(zeroTorque + 0.02, 0.25);
-        profile = pow(profile, realism);
+        profile = pow(profile, look);
 
         // Redshift g = E_observed / E_emitted for a circular emitter. The film
         // left out Doppler and gravitational shifts, so realism fades them in.
-        float g = observerShift / (orbitalLorentz(r) * (1.0 - orbitalOmega(r) * lambda));
-        g = pow(max(g, 1e-3), realism);
+        float g = shift;
+        g = pow(max(g, 1e-3), look);
 
         float observedT = diskTemperature * profile * g;
         vec3 source = blackbody(observedT) * pow(profile * g, 4.0) * EXPOSURE;
         // The film graded its disk through the response of motion picture
         // stock, which reads a 4500 K blackbody as salmon-white, not cream.
-        source *= mix(vec3(1.0, 0.6, 0.74), vec3(1.0), realism);
+        source *= mix(vec3(1.0, 0.6, 0.74), vec3(1.0), look);
 
-        float mu = max(abs(dir.z) / length(dir), 0.02);
         float density = diskDensity(r, atan(hit.y, hit.x), footprint, mu);
         float innerEdge = smoothstep(diskInner, diskInner * 1.03, r);
         float alpha = innerEdge * (1.0 - exp(-DISK_OPACITY * density / mu));
@@ -229,88 +243,66 @@ export const fragmentShader = `
     }
 
     void main() {
-        // Scale by the shorter side of the visible frame, so portrait screens
-        // keep the hole in view and letterboxing keeps the field of view.
-        float frameHeight = frameAspect > 0.0 ? min(resolution.y, resolution.x / frameAspect) : resolution.y;
-        vec2 uv = (gl_FragCoord.xy + jitter - 0.5 * resolution) / min(resolution.x, frameHeight);
+        float frameHeight = frameAspect > 0.0 ? min(resolution.y,resolution.x/frameAspect) : resolution.y;
+        vec2 screen = gl_FragCoord.xy + jitter - 0.5*resolution;
+        float halfWidth = compareViews ? 0.5*resolution.x : resolution.x;
+        float look = compareViews ? step(0.0,screen.x) : realism;
+        if (compareViews) screen.x -= (look-0.5)*halfWidth;
+        float pixelAngle = 2.0*tan(radians(fieldOfView)*0.5)/min(halfWidth,frameHeight);
+        vec3 d = normalize(vec3(screen*pixelAngle,1.0));
 
-        float theta = radians(cameraAngle);
-        float phi = radians(cameraPhi);
-        vec3 camPos = cameraDistance * vec3(sin(theta) * cos(phi), sin(theta) * sin(phi), cos(theta));
-
-        vec3 forward = normalize(-camPos);
-        vec3 right = cross(forward, vec3(0.0, 0.0, 1.0));
-        right = length(right) < 1e-3 ? vec3(1.0, 0.0, 0.0) : normalize(right);
-        vec3 up = cross(right, forward);
-        float lensScale = 2.0 * tan(radians(fieldOfView) * 0.5);
-        vec3 rd = normalize(forward + lensScale * (uv.x * right + uv.y * up));
-
-        // Conserved quantities of the arriving photon, measured by a static
-        // observer at the camera: axial angular momentum per unit energy at
-        // infinity, and the observer's own gravitational blueshift.
-        float observerLapse = sqrt(max(1.0 - 1.0 / cameraDistance, 1e-3));
-        float lambda = -cross(camPos, rd).z / observerLapse;
-        float observerShift = 1.0 / observerLapse;
-
-        float horizon = MASS * (1.0 + sqrt(max(1.0 - spin * spin, 0.0)));
-        float escapeRadius = max(cameraDistance, diskOuter) * 1.2 + 6.0;
-
-        // Angle one pixel subtends; times the distance travelled, it gives the
-        // pixel's footprint where the ray lands (lensing widens it further).
-        float pixelAngle = lensScale / min(resolution.x, frameHeight);
-        float travelled = 0.0;
-
-        vec3 p = camPos;
-        vec3 v = rd;
+        // Local orthonormal sky of a zero-angular-momentum observer. L and E
+        // refer to the future-directed photon arriving along the reversed ray.
+        float theta = radians(cameraAngle), phi = radians(cameraPhi);
+        float st = sin(theta), ct = cos(theta);
+        float a = MASS*spin, r = cameraDistance;
+        float sigma = r*r + a*a*ct*ct, delta = r*r-r+a*a;
+        float area = pow(r*r+a*a,2.0)-a*a*delta*st*st;
+        float L = -sqrt(area/sigma)*st*d.x;
+        float energy = sqrt(sigma*delta/area) + a*r/area*L;
+        float lambda = L/energy;
+        float north = sqrt(sigma)*d.y/energy;
+        float east = -lambda/st;
+        float carter = north*north + ct*ct*(east*east-a*a);
+        float b2 = carter + lambda*lambda;
+        vec4 constants = vec4(a*a,b2,carter+(lambda-a)*(lambda-a),carter);
+        vec4 y = vec4(st,0.0,ct,1.0/r);
+        vec4 v = vec4(-ct*north,east,st*north,sqrt(sigma*delta)*d.z/(energy*r*r));
+        float twist = phi;
+        float photonOrbit = 1.0+cos((2.0/3.0)*acos(-spin));
+        float baseStep = 0.085/max(1.0,sqrt(max(0.0,b2+a*a)));
         vec3 color = vec3(0.0);
         float transmittance = 1.0;
-        bool captured = false;
-
-        for (int i = 0; i < MAX_STEPS; i++) {
-            float r = length(p);
-            if (r < horizon * 1.02) {
-                captured = true;
-                break;
-            }
-            if (r > escapeRadius && dot(p, v) > 0.0) {
-                break;
-            }
-
-            float h = STEP_SCALE * min(r, r * r);
-            vec3 k1v = photonAcceleration(p, v);
-            vec3 k2p = v + 0.5 * h * k1v;
-            vec3 k2v = photonAcceleration(p + 0.5 * h * v, k2p);
-            vec3 k3p = v + 0.5 * h * k2v;
-            vec3 k3v = photonAcceleration(p + 0.5 * h * k2p, k3p);
-            vec3 k4p = v + h * k3v;
-            vec3 k4v = photonAcceleration(p + h * k3p, k4p);
-
-            vec3 next = p + h / 6.0 * (v + 2.0 * k2p + 2.0 * k3p + k4p);
-            v += h / 6.0 * (k1v + 2.0 * k2v + 2.0 * k3v + k4v);
-
-            float stepLength = length(next - p);
-            if (p.z * next.z < 0.0) {
-                float t = p.z / (p.z - next.z);
-                vec3 hit = mix(p, next, t);
-                float footprint = 1.5 * pixelAngle * (travelled + t * stepLength);
-                vec4 disk = shadeDisk(hit, next - p, footprint, lambda, observerShift);
-                color += transmittance * disk.rgb * disk.a;
-                transmittance *= 1.0 - disk.a;
-                if (transmittance < 0.01) {
-                    break;
+        for (int i=0; i<MAX_STEPS; i++) {
+            float u = y.w;
+            // Limit the angular step near the prograde photon orbit.
+            float h = min(baseStep,0.14/max(1.0,abs(dragging(u,a,lambda))));
+            if (v.w < 0.0) h = min(h, -1.001*u/v.w);
+            vec4 prev = y;
+            float angle = twist;
+            stepKerr(y,v,twist,constants,a,lambda,h);
+            if (prev.z*y.z <= 0.0 && prev.z != y.z) {
+                float t = prev.z/(prev.z-y.z);
+                float invR = mix(u,y.w,t);
+                if (invR >= 1.0/diskOuter && invR <= 1.0/diskInner) {
+                    vec3 hit = rotateZ(normalize(mix(prev.xyz,y.xyz,t)),mix(angle,twist,t))/invR;
+                    float footprint = 1.5*pixelAngle*max(length(hit-rotateZ(vec3(st,0.0,ct),phi)*r),0.01);
+                    float shift = 1.0/(orbitalLorentz(length(hit))*(1.0-orbitalOmega(length(hit))*lambda));
+                    float mu = clamp(sqrt(max(0.0,carter))*invR*shift,0.02,1.0);
+                    vec4 disk = shadeDisk(hit,mu,footprint,shift/energy,look);
+                    color += transmittance*disk.rgb*disk.a;
+                    transmittance *= 1.0-disk.a;
+                    if (transmittance < 0.01) break;
                 }
             }
-            travelled += stepLength;
-            p = next;
+            if (y.w >= 1.0/photonOrbit && v.w > 0.0) break;
+            if (y.w <= 0.0) {
+                color += transmittance*sampleStars(rotateZ(normalize(y.xyz),twist));
+                break;
+            }
         }
-
-        if (!captured && transmittance >= 0.01) {
-            color += transmittance * sampleStars(normalize(v));
-        }
-
-        vec3 finalColor = tonemap(color);
-        vec3 previous = texture2D(previousFrame, gl_FragCoord.xy / resolution).rgb;
-        gl_FragColor = vec4(mix(previous, finalColor, blendWeight), 1.0);
+        vec3 previous = texture2D(previousFrame,gl_FragCoord.xy/resolution).rgb;
+        gl_FragColor = vec4(mix(previous,tonemap(color),blendWeight),1.0);
     }
 `;
 

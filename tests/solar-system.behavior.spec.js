@@ -47,6 +47,14 @@ export async function runBehaviorChecks(win, { assert, wait, waitFor }) {
   assert(doc.getElementById("dayCounter").textContent === "20 Jun 2026", "live date follows UTC midnight rather than the epoch's time of day");
   await nextDraw(() => app.seekToDays((Date.parse("2027-01-05T12:00:00Z") - epoch) / 86400000));
   assert(input.value === "2027-01-05", "the date picker follows the simulated date");
+  const timeMenu = doc.getElementById("datePickerContainer");
+  timeMenu.open = true;
+  input.focus();
+  await nextDraw(() => app.seekToDays(expectedDays));
+  assert(input.value === "2027-01-05", "the picker preserves an in-progress date edit");
+  input.blur();
+  assert(input.value === "2026-06-20", "leaving the date field resynchronizes it even while paused");
+  timeMenu.open = false;
   await nextDraw(() => doc.getElementById("todayBtn").click());
   assert(Math.abs(app.getSimulatedDays() - (Date.now() - epoch) / 86400000) < 0.0001 && app.getSimulationSpeed() === 0,
     "Today returns to the current time without resuming playback");
@@ -147,6 +155,12 @@ export async function runBehaviorChecks(win, { assert, wait, waitFor }) {
   assert(state.selectedObject === earth && state.followTarget === earth, "Back restores the prior selected and followed body");
   assert(state.camera.position.distanceTo(cameraBefore) < 1e-7 && state.controls.target.distanceTo(targetBefore) < 1e-7,
     "Back restores the prior camera position and target");
+  const follow = doc.getElementById("trackBodyBtn");
+  follow.click();
+  await nextDraw(() => app.seekToDays(app.getSimulatedDays() + 130));
+  follow.click();
+  await waitFor(() => !state.frameRequested, "tracking recenters after a date jump");
+  assert(state.controls.target.distanceTo(earth.position) < 1e-6, "Follow brings the off-screen planet back into view");
   doc.getElementById("wholeSystemBtn").click();
   await waitFor(() => earth.userData.planetMesh.userData.detailLevel === "low", "distant Earth uses reduced geometry");
   assert(true, "zooming out reduces geometry detail");

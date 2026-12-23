@@ -1,154 +1,58 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { installTools } from "../shared/tools.mjs";
+import { cameraFields, cameraView, setCameraView, range, vector, flag } from "../shared/view.mjs";
+import { initial, limits, scenarios, restoreOrbit, change, tick, launch, place, toggle, positions, choose, G } from "./orbit.mjs";
+import { makeSheet, height } from "./field.mjs";
 
-const SURFACE_SIZE = 180;
-const SURFACE_SEGMENTS = 140;
-const ORBIT_GUIDE_SEGMENTS = 180;
-const TAU = Math.PI * 2;
+const byId = id => document.getElementById(id);
+const state = initial();
+const sliderNames = { centralMass:"Primary mass",orbitingMass:"Secondary mass",orbitRadius:"Launch radius",
+  orbitSpeed:"Launch speed",timeScale:"Time rate",falloff:"Sheet falloff" };
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(48,innerWidth/innerHeight,0.1,900);
+const renderer = new THREE.WebGLRenderer({ antialias:true });
+byId("viewport").appendChild(renderer.domElement);
+const controls = new OrbitControls(camera,renderer.domElement);
+controls.enableDamping = true;
+controls.minDistance = 14;
+controls.maxDistance = 420;
+controls.maxPolarAngle = Math.PI/2.08;
+const sheet = makeSheet();
+const trails = [0xffc684,0x96efff].map(makeTrail);
+const TAU = 2*Math.PI;
+let centralSphere, orbitingSphere, centralGlow, primaryLight, starfield;
+let frame = 0, last = null, drag = null;
+scene.background = new THREE.Color("#030810");
+scene.add(sheet,...trails);
+addLights();
+addStarfield();
+addBodies();
+bindControls();
+bindDragging();
+if (matchMedia("(prefers-reduced-motion: reduce)").matches) toggle(state,"playing");
+resetView();
+sync();
+setupTools();
 
-const state = {
-  centralMass: 165,
-  orbitingMass: 18,
-  falloff: 1.42,
-  orbitRadius: 31,
-  orbitSpeed: 0.32,
-  timeScale: 1,
-  showSurface: true,
-  showWireframe: true,
-  showHud: true,
-  playing: true,
-  orbitPhase: 0,
-};
-
-const ui = {
-  hud: document.getElementById("hud"),
-  playPauseButton: document.getElementById("playPauseButton"),
-  resetViewButton: document.getElementById("resetViewButton"),
-  surfaceToggle: document.getElementById("surfaceToggle"),
-  wireframeToggle: document.getElementById("wireframeToggle"),
-  hudToggleBtn: document.getElementById("hudToggleBtn"),
-  hudClose: document.getElementById("hudClose"),
-  orbitAngleReadout: document.getElementById("orbitAngleReadout"),
-  orbitHeightReadout: document.getElementById("orbitHeightReadout"),
-  wellDepthReadout: document.getElementById("wellDepthReadout"),
-  fpsReadout: document.getElementById("fpsReadout"),
-};
-
-const sliderBindings = [
-  {
-    id: "centralMass",
-    valueId: "centralMassValue",
-    key: "centralMass",
-    format: (value) => `${Math.round(value)} u`,
-  },
-  {
-    id: "orbitingMass",
-    valueId: "orbitingMassValue",
-    key: "orbitingMass",
-    format: (value) => `${Math.round(value)} u`,
-  },
-  {
-    id: "falloff",
-    valueId: "falloffValue",
-    key: "falloff",
-    format: (value) => value.toFixed(2),
-  },
-  {
-    id: "orbitRadius",
-    valueId: "orbitRadiusValue",
-    key: "orbitRadius",
-    format: (value) => `${value.toFixed(1)} u`,
-  },
-  {
-    id: "orbitSpeed",
-    valueId: "orbitSpeedValue",
-    key: "orbitSpeed",
-    format: (value) => `${value.toFixed(2)} rad/s`,
-  },
-  {
-    id: "timeScale",
-    valueId: "timeScaleValue",
-    key: "timeScale",
-    format: (value) => `${value.toFixed(2)}x`,
-  },
-];
-
-let scene;
-let camera;
-let renderer;
-let controls;
-let clock;
-
-let surfaceGeometry;
-let surfaceMesh;
-let wireframeMesh;
-let centralSphere;
-let orbitingSphere;
-let orbitGuide;
-let starfield;
-let primaryLight;
-let centralGlow;
-
-let baseX;
-let baseWorldZ;
-let heights;
-let colors;
-let fpsEstimate = 60;
-let minHeight = 0;
-
-const colorFlat = new THREE.Color("#0e1e30");
-const colorSlope = new THREE.Color("#1a4568");
-const colorDeep = new THREE.Color("#3ac8ff");
-const colorHot = new THREE.Color("#88e8ff");
-
-init();
-animate();
-
-function init() {
-  scene = new THREE.Scene();
-  scene.background = new THREE.Color("#03050b");
-  scene.fog = new THREE.FogExp2("#040812", 0.0065);
-
-  camera = new THREE.PerspectiveCamera(
-    48,
-    window.innerWidth / window.innerHeight,
-    0.1,
-    900
-  );
-  resetCamera();
-
-  renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-  renderer.setSize(window.innerWidth, window.innerHeight);
-  renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.12;
-  document.getElementById("viewport").appendChild(renderer.domElement);
-
-  controls = new OrbitControls(camera, renderer.domElement);
-  controls.enableDamping = true;
-  controls.dampingFactor = 0.05;
-  controls.minDistance = 20;
-  controls.maxDistance = 180;
-  controls.maxPolarAngle = Math.PI / 2.05;
-  controls.target.set(0, -4, 0);
-
-  clock = new THREE.Clock();
-
-  addLights();
-  addStarfield();
-  addSurface();
-  addBodies();
-  addOrbitGuide();
-  bindInterface();
-  refreshControlLabels();
-  syncToggleButtons();
-  syncOrbitProbe();
-  updateSurface();
-  updateBodies();
-
-  window.addEventListener("resize", onWindowResize);
-  window.addEventListener("keydown", onKeyDown);
+function setupTools() {
+  const fields = {
+    ...cameraFields, ...Object.fromEntries(Object.entries(limits).map(([key,bounds]) => [key,range(...bounds)])),
+    name:value => typeof value === "string" && (Object.hasOwn(scenarios,value) || value === "Custom"),
+    mode:value => ["Newtonian","1PN","Waves"].includes(value),
+    status:value => ["","Outside grid","Close encounter"].includes(value),
+    surface:flag, grid:flag, trails:flag, q:vector(4,150), phase:range(-1e9,1e9), elapsed:range(0,1e9),
+  };
+  function snapshot() {
+    const { trail, playing, remainder, hud, ...orbit } = state;
+    return { ...orbit, ...cameraView(camera,controls) };
+  }
+  function restore({ eye, aim, ...orbit }) {
+    restoreOrbit(state,orbit);
+    setCameraView(camera,controls,{eye,aim});
+    sync();
+  }
+  installTools({name:"gravity",canvas:renderer.domElement,fields,snapshot,restore,redraw:resize});
 }
 
 function addLights() {
@@ -204,56 +108,6 @@ function addStarfield() {
   scene.add(starfield);
 }
 
-function addSurface() {
-  surfaceGeometry = new THREE.PlaneGeometry(
-    SURFACE_SIZE,
-    SURFACE_SIZE,
-    SURFACE_SEGMENTS,
-    SURFACE_SEGMENTS
-  );
-
-  const positionAttribute = surfaceGeometry.attributes.position;
-  const vertexCount = positionAttribute.count;
-
-  baseX = new Float32Array(vertexCount);
-  baseWorldZ = new Float32Array(vertexCount);
-  heights = new Float32Array(vertexCount);
-  colors = new Float32Array(vertexCount * 3);
-
-  for (let index = 0; index < vertexCount; index += 1) {
-    baseX[index] = positionAttribute.getX(index);
-    baseWorldZ[index] = -positionAttribute.getY(index);
-  }
-
-  surfaceGeometry.setAttribute("color", new THREE.BufferAttribute(colors, 3));
-
-  const surfaceMaterial = new THREE.MeshStandardMaterial({
-    vertexColors: true,
-    transparent: true,
-    opacity: 0.92,
-    roughness: 0.58,
-    metalness: 0.08,
-    emissive: new THREE.Color("#1a4a6a"),
-    emissiveIntensity: 0.7,
-    side: THREE.DoubleSide,
-  });
-
-  const wireMaterial = new THREE.MeshBasicMaterial({
-    color: "#7ce3ff",
-    wireframe: true,
-    transparent: true,
-    opacity: 0.42,
-  });
-
-  surfaceMesh = new THREE.Mesh(surfaceGeometry, surfaceMaterial);
-  surfaceMesh.rotation.x = -Math.PI / 2;
-  scene.add(surfaceMesh);
-
-  wireframeMesh = new THREE.Mesh(surfaceGeometry, wireMaterial);
-  wireframeMesh.rotation.x = -Math.PI / 2;
-  scene.add(wireframeMesh);
-}
-
 function addBodies() {
   // Central star: bright core
   const centralGeometry = new THREE.SphereGeometry(4.2, 48, 48);
@@ -300,253 +154,187 @@ function addBodies() {
   scene.add(orbitingSphere);
 }
 
-function addOrbitGuide() {
+function makeTrail(color) {
   const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute(
-    "position",
-    new THREE.BufferAttribute(new Float32Array((ORBIT_GUIDE_SEGMENTS + 1) * 3), 3)
-  );
+  geometry.setAttribute("position",new THREE.BufferAttribute(new Float32Array(800*3),3));
+  const trail = new THREE.Line(geometry,new THREE.LineBasicMaterial({ color, transparent:true }));
+  trail.frustumCulled = false;
+  trail.renderOrder = 2;
+  return trail;
+}
 
-  const material = new THREE.LineBasicMaterial({
-    color: "#ffc979",
-    transparent: true,
-    opacity: 0.82,
+function drawTrail(line, index, field) {
+  line.visible = state.trails;
+  if (!line.visible) return;
+  const attribute = line.geometry.attributes.position;
+  state.trail.forEach((pair,i) => {
+    const [x,z] = pair[index];
+    attribute.setXYZ(i,x,height(x,z,field)+0.25,z);
   });
-
-  orbitGuide = new THREE.LineLoop(geometry, material);
-  scene.add(orbitGuide);
-}
-
-function bindInterface() {
-  for (const binding of sliderBindings) {
-    const input = document.getElementById(binding.id);
-    input.addEventListener("input", () => {
-      state[binding.key] = Number(input.value);
-      refreshControlLabels();
-    });
-  }
-
-  ui.playPauseButton.addEventListener("click", () => {
-    state.playing = !state.playing;
-    syncToggleButtons();
-  });
-
-  ui.resetViewButton.addEventListener("click", () => {
-    resetCamera();
-    controls.target.set(0, -4, 0);
-    controls.update();
-  });
-
-  ui.surfaceToggle.addEventListener("click", () => {
-    state.showSurface = !state.showSurface;
-    syncToggleButtons();
-  });
-
-  ui.wireframeToggle.addEventListener("click", () => {
-    state.showWireframe = !state.showWireframe;
-    syncToggleButtons();
-  });
-
-  ui.hudToggleBtn.addEventListener("click", () => {
-    state.showHud = !state.showHud;
-    syncToggleButtons();
-  });
-
-  ui.hudClose.addEventListener("click", () => {
-    state.showHud = false;
-    syncToggleButtons();
-  });
-}
-
-function refreshControlLabels() {
-  for (const binding of sliderBindings) {
-    const output = document.getElementById(binding.valueId);
-    output.textContent = binding.format(state[binding.key]);
-  }
-}
-
-function syncToggleButtons() {
-  ui.playPauseButton.dataset.active = String(state.playing);
-  ui.playPauseButton.textContent = state.playing ? "Pause" : "Play";
-
-  ui.surfaceToggle.dataset.on = String(state.showSurface);
-  ui.surfaceToggle.textContent = state.showSurface ? "Surf" : "Surf";
-
-  ui.wireframeToggle.dataset.on = String(state.showWireframe);
-  ui.wireframeToggle.textContent = state.showWireframe ? "Grid" : "Grid";
-
-  ui.hud.classList.toggle("is-open", state.showHud);
-  ui.hud.setAttribute("aria-hidden", String(!state.showHud));
-  ui.hudToggleBtn.dataset.open = String(state.showHud);
-  ui.hudToggleBtn.setAttribute("aria-expanded", String(state.showHud));
-  ui.hudToggleBtn.innerHTML = state.showHud ? "&#x2715;" : "&#x2699;";
-}
-
-function onKeyDown(event) {
-  if (event.code === "Space") {
-    event.preventDefault();
-    state.playing = !state.playing;
-    syncToggleButtons();
-    return;
-  }
-
-  const key = event.key.toLowerCase();
-  if (key === "w") {
-    state.showWireframe = !state.showWireframe;
-    syncToggleButtons();
-  } else if (key === "h") {
-    state.showHud = !state.showHud;
-    syncToggleButtons();
-  }
-}
-
-function getCentralSoftening() {
-  return 18 + state.centralMass * 0.2;
-}
-
-function getOrbitingSoftening() {
-  return 8 + state.orbitingMass * 0.32;
-}
-
-function gravityContribution(dx, dz, strength, softening) {
-  const falloffExponent = Math.max(0.4, state.falloff) * 0.5;
-  const distanceSquared = dx * dx + dz * dz;
-  return -strength / Math.pow(distanceSquared + softening, falloffExponent);
-}
-
-function sampleCentralCurvature(x, z) {
-  return gravityContribution(x, z, state.centralMass, getCentralSoftening());
-}
-
-function sampleOrbitingCurvature(x, z) {
-  const dx = x - orbitingSphere.position.x;
-  const dz = z - orbitingSphere.position.z;
-  return gravityContribution(dx, dz, state.orbitingMass, getOrbitingSoftening());
-}
-
-function sampleCurvature(x, z, includeOrbiting = true) {
-  const total = sampleCentralCurvature(x, z);
-  return includeOrbiting ? total + sampleOrbitingCurvature(x, z) : total;
-}
-
-function updateSurface() {
-  const positionAttribute = surfaceGeometry.attributes.position;
-  const colorAttribute = surfaceGeometry.attributes.color;
-  let nextMinHeight = Infinity;
-  let nextMaxHeight = -Infinity;
-
-  for (let index = 0; index < positionAttribute.count; index += 1) {
-    const height = sampleCurvature(baseX[index], baseWorldZ[index], true);
-    heights[index] = height;
-    nextMinHeight = Math.min(nextMinHeight, height);
-    nextMaxHeight = Math.max(nextMaxHeight, height);
-    positionAttribute.setZ(index, height);
-  }
-
-  const range = Math.max(0.001, nextMaxHeight - nextMinHeight);
-  const tint = new THREE.Color();
-
-  for (let index = 0; index < positionAttribute.count; index += 1) {
-    const d = 1 - (heights[index] - nextMinHeight) / range;
-    // Flat areas: dark blue-grey. Slopes: teal. Deep well: bright cyan glow
-    tint.copy(colorFlat);
-    tint.lerp(colorSlope, Math.pow(d, 0.6) * 0.7);
-    tint.lerp(colorDeep, Math.pow(d, 1.2) * 0.85);
-    tint.lerp(colorHot, Math.pow(d, 2.5) * 0.5);
-
-    colorAttribute.setXYZ(index, tint.r, tint.g, tint.b);
-  }
-
-  minHeight = nextMinHeight;
-  positionAttribute.needsUpdate = true;
-  colorAttribute.needsUpdate = true;
-  surfaceGeometry.computeVertexNormals();
-
-  surfaceMesh.visible = state.showSurface;
-  wireframeMesh.visible = state.showWireframe;
-}
-
-function updateBodies() {
-  const orbitX = orbitingSphere.position.x;
-  const orbitZ = orbitingSphere.position.z;
-  const centralY = sampleCurvature(0, 0, false) + 4.6;
-  const orbitY = sampleCurvature(orbitX, orbitZ, true) + 1.7;
-
-  centralSphere.position.set(0, centralY, 0);
-  centralGlow.position.copy(centralSphere.position);
-  const glowSize = 22 + state.centralMass * 0.06;
-  centralGlow.scale.set(glowSize, glowSize, 1);
-
-  primaryLight.position.set(0, centralY + 12, 0);
-  primaryLight.intensity = 28 + state.centralMass * 0.08;
-
-  orbitingSphere.position.set(orbitX, orbitY, orbitZ);
-
-  updateOrbitGuide();
-
-  ui.orbitAngleReadout.textContent = `${formatAngle(state.orbitPhase)} `;
-  ui.orbitHeightReadout.textContent = `${orbitY.toFixed(2)} `;
-  ui.wellDepthReadout.textContent = `${Math.abs(minHeight).toFixed(2)} `;
-}
-
-function updateOrbitGuide() {
-  const attribute = orbitGuide.geometry.attributes.position;
-
-  for (let index = 0; index <= ORBIT_GUIDE_SEGMENTS; index += 1) {
-    const angle = (index / ORBIT_GUIDE_SEGMENTS) * TAU;
-    const x = Math.cos(angle) * state.orbitRadius;
-    const z = Math.sin(angle) * state.orbitRadius;
-    const y = sampleCentralCurvature(x, z) + 0.3;
-    attribute.setXYZ(index, x, y, z);
-  }
-
+  line.geometry.setDrawRange(0,state.trail.length);
   attribute.needsUpdate = true;
 }
 
-function formatAngle(angle) {
-  const normalized = ((angle % TAU) + TAU) % TAU;
-  return Math.round(THREE.MathUtils.radToDeg(normalized));
-}
-
-function resetCamera() {
-  if (!camera) {
-    return;
+function drawField() {
+  const [first,second] = positions(state);
+  const field = { a:[...first,state.centralMass], b:[...second,state.orbitingMass],
+    exponent:state.falloff, phase:state.phase, wave:state.mode === "Waves" ? 1.7 : 0,
+    grid:state.grid, surface:state.surface };
+  for (const [key,value] of Object.entries(field)) sheet.material.uniforms[key].value = value;
+  sheet.visible = state.surface || state.grid;
+  for (const [i,body] of [centralSphere,orbitingSphere].entries()) {
+    const [x,z,m] = i === 0 ? field.a : field.b;
+    const radius = 0.65*Math.cbrt(m);
+    body.scale.setScalar(radius/body.geometry.parameters.radius);
+    body.position.set(x,height(x,z,field)+radius+0.3,z);
+    drawTrail(trails[i],i,field);
   }
-
-  camera.position.set(40, 30, 54);
-  camera.lookAt(0, -4, 0);
+  centralGlow.position.copy(centralSphere.position);
+  primaryLight.position.copy(centralSphere.position);
+  primaryLight.position.y += 12;
 }
 
-function syncOrbitProbe() {
-  orbitingSphere.position.x = Math.cos(state.orbitPhase) * state.orbitRadius;
-  orbitingSphere.position.z = Math.sin(state.orbitPhase) * state.orbitRadius;
+function describe() {
+  const [x,z,vx,vz] = state.q;
+  const r = Math.hypot(x,z), v = Math.hypot(vx,vz);
+  const mu = G*(state.centralMass+state.orbitingMass);
+  const e = Math.hypot((v*v/mu-1/r)*x - (x*vx+z*vz)*vx/mu,
+    (v*v/mu-1/r)*z - (x*vx+z*vz)*vz/mu);
+  const kind = e < 0.001 ? "Circular" : e < 1 ? "Bound" : "Escape";
+  byId("orbitType").textContent = state.status || (state.mode === "Newtonian" ? kind : state.mode === "1PN" ? "1PN" : "Inspiral");
+  byId("distance").textContent = "r " + r.toFixed(2);
+  byId("velocity").textContent = "v " + v.toFixed(2);
+  byId("elapsed").textContent = state.elapsed.toFixed(1)+" t";
 }
 
-function onWindowResize() {
-  camera.aspect = window.innerWidth / window.innerHeight;
-  camera.updateProjectionMatrix();
-  renderer.setSize(window.innerWidth, window.innerHeight);
-}
-
-function animate() {
-  requestAnimationFrame(animate);
-
-  const delta = Math.min(clock.getDelta(), 0.05);
-  fpsEstimate = THREE.MathUtils.lerp(fpsEstimate, 1 / Math.max(delta, 0.001), 0.08);
-
-  if (state.playing) {
-    state.orbitPhase += delta * state.orbitSpeed * state.timeScale;
+function resize() {
+  camera.aspect = innerWidth/innerHeight;
+  const offset = byId("hud").getBoundingClientRect().height/2;
+  camera.setViewOffset(innerWidth,innerHeight,0,Math.max(0,offset-22),innerWidth,innerHeight);
+  const ratio = Math.min(devicePixelRatio,2);
+  if (renderer.getPixelRatio() !== ratio) renderer.setPixelRatio(ratio);
+  if (renderer.domElement.clientWidth !== innerWidth || renderer.domElement.clientHeight !== innerHeight) {
+    renderer.setSize(innerWidth,innerHeight);
   }
+  wake();
+}
 
-  syncOrbitProbe();
-
-  starfield.rotation.y += delta * 0.01;
-  starfield.rotation.x += delta * 0.002;
-
-  updateSurface();
-  updateBodies();
+function resetView() {
+  const distance = Math.max(1,1.12*innerHeight/innerWidth);
+  controls.target.set(0,-4,0);
+  camera.position.set(30*distance,52*distance,74*distance);
   controls.update();
-  renderer.render(scene, camera);
+}
 
-  ui.fpsReadout.textContent = `${Math.round(fpsEstimate)} `;
+function wake() {
+  if (!frame && !document.hidden) frame = requestAnimationFrame(animate);
+}
+
+function animate(now) {
+  const delta = last === null ? 0 : Math.max(0,Math.min((now-last)/1000,0.1));
+  last = now;
+  if (state.playing && !drag) {
+    tick(state,delta);
+    if (!state.playing) sync();
+  }
+  drawField();
+  describe();
+  const moving = controls.update();
+  renderer.render(scene,camera);
+  frame = 0;
+  if ((state.playing && !drag) || moving) wake();
+  else last = null;
+}
+
+function bindSliders() {
+  for (const [key,label] of Object.entries(sliderNames)) {
+    const [min,max] = limits[key];
+    const row = document.createElement("label");
+    row.textContent = label;
+    const input = document.createElement("input");
+    const output = document.createElement("output");
+    output.id = key+"Value";
+    Object.assign(input,{id:key,type:"range",min,max,step:key.endsWith("Mass") ? 1 : 0.01});
+    row.append(input,output);
+    byId("sliders").append(row);
+    input.addEventListener("input", () => { change(state,key,input.valueAsNumber); sync(); });
+  }
+}
+
+function sync() {
+  for (const key of Object.keys(sliderNames)) {
+    byId(key).value = state[key];
+    byId(key+"Value").textContent = state[key].toFixed(key.endsWith("Mass") ? 0 : 2);
+  }
+  byId("orbitSpeed").disabled = state.mode === "Waves";
+  byId("scenario").value = state.name;
+  byId("mode").value = state.mode;
+  byId("hud").hidden = !state.hud;
+  byId("hudToggleBtn").hidden = state.hud;
+  byId("playPauseButton").textContent = state.playing ? "Pause" : state.status ? "Replay" : "Play";
+  for (const [id,key] of [["surfaceToggle","surface"],["wireframeToggle","grid"],["trailToggle","trails"]]) {
+    byId(id).setAttribute("aria-pressed",String(state[key]));
+  }
+  byId("lesson").textContent = {
+    Newtonian:"Raise the primary mass mid-orbit. Drag a body to relaunch. The grid shows a softened potential in arbitrary units.",
+    "1PN":"Watch the closest approach shift between orbits. First post-Newtonian approximation in scaled units.",
+    Waves:"Circular inspiral with 10× faster decay. Ripples illustrate the wave pattern. The model ends before merger.",
+  }[state.mode];
+  resize();
+}
+
+function switchControl(key) {
+  toggle(state,key);
+  last = null;
+  sync();
+  if (key === "hud") byId(state.hud ? "scenario" : "hudToggleBtn").focus();
+}
+
+function bindControls() {
+  bindSliders();
+  byId("scenario").onchange = e => { choose(state,e.target.value); resetView(); sync(); };
+  byId("mode").onchange = e => { change(state,"mode",e.target.value); sync(); };
+  byId("restart").onclick = () => { launch(state); sync(); };
+  byId("resetViewButton").onclick = () => { resetView(); wake(); };
+  for (const [id,key] of Object.entries({surfaceToggle:"surface",wireframeToggle:"grid",trailToggle:"trails",
+    playPauseButton:"playing",hudToggleBtn:"hud",hudClose:"hud"})) byId(id).onclick = () => switchControl(key);
+  window.addEventListener("keydown", e => {
+    if (e.defaultPrevented || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.code === "Space" && e.target.matches("button,select,input")) return;
+    const key = { Space:"playing",KeyW:"grid",KeyH:"hud",Escape:state.hud ? "hud" : null }[e.code];
+    if (key) { e.preventDefault(); switchControl(key); }
+  });
+  controls.addEventListener("change",wake);
+  window.addEventListener("resize",resize);
+  document.addEventListener("visibilitychange", () => { last = null; wake(); });
+}
+
+function bindDragging() {
+  const canvas = renderer.domElement;
+  const ray = new THREE.Raycaster(), plane = new THREE.Plane(), point = new THREE.Vector3();
+  const aim = e => ray.setFromCamera({x:2*e.clientX/innerWidth-1,y:1-2*e.clientY/innerHeight},camera);
+  canvas.addEventListener("pointerdown", e => {
+    if (drag || e.button !== 0 || state.mode === "Waves") return;
+    aim(e);
+    const [hit] = ray.intersectObjects([centralSphere,orbitingSphere],false);
+    if (!hit) return;
+    plane.constant = -hit.object.position.y;
+    drag = {id:e.pointerId,index:hit.object === centralSphere ? 0 : 1};
+    controls.enabled = false;
+    canvas.setPointerCapture(e.pointerId);
+    e.stopImmediatePropagation();
+  },true);
+  plane.normal.set(0,1,0);
+  canvas.addEventListener("pointermove", e => {
+    if (drag?.id !== e.pointerId) return;
+    aim(e);
+    if (ray.ray.intersectPlane(plane,point)) { place(state,drag.index,point.x,point.z); sync(); }
+  });
+  canvas.addEventListener("lostpointercapture", e => {
+    if (drag?.id !== e.pointerId) return;
+    controls.enabled = true;
+    drag = null;
+    last = null;
+    wake();
+  });
 }

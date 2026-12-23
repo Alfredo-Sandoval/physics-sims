@@ -1,6 +1,5 @@
 import * as THREE from "three";
 import { getSelectedObject } from "../core/state.js";
-import { OUTLINE_SCALE } from "../core/config.js";
 import { getViewportSize } from "../core/viewport.js";
 import { formatMeasurement } from "./dom.js";
 
@@ -12,16 +11,12 @@ const planetLabelLines = new Map(); // Object3D → SVG line element
 const SVG_NS = "http://www.w3.org/2000/svg";
 let planetLabelsVisible = true;
 let moonLabelsVisible = false;
-let planetLabelBtn = null;
-let moonLabelBtn = null;
-let planetLabelToggleHandler = null;
-let moonLabelToggleHandler = null;
 let planetLabelLayer = null;
 let selectBody;
 
 export function initLabels(onSelect) {
   selectBody = onSelect;
-  setupLabelToggles();
+
   if (planetLabelLayer?.parentElement) {
     planetLabelLayer.parentElement.removeChild(planetLabelLayer);
   }
@@ -223,7 +218,7 @@ function overlaps(a, b, gap = 6) {
   return a.left < b.right + gap && a.right + gap > b.left && a.top < b.bottom + gap && a.bottom + gap > b.top;
 }
 function panelBounds() {
-  const elements = [...document.querySelectorAll("#controlSurface, #menuToggle, #metadataDock, #info, .learning-tools-tour, .learning-tools-launcher")];
+  const elements = [...document.querySelectorAll("#controlSurface, #cameraBar, #metadataDock, #info, .learning-tools-tour, #simTools, #toolPanel, #searchBar, #timeline, #timePanel, #scaleBar")];
   return elements.filter((element) => {
     const style = getComputedStyle(element);
     if (element.id === "controlSurface" && document.getElementById("menuContainer").classList.contains("collapsed")) return false;
@@ -299,13 +294,22 @@ export function updatePlanetLabels(camera, celestialBodies) {
     const size = measureLabel(label);
     labelViewPosition.copy(occlusionTargetPos).applyMatrix4(camera.matrixWorldInverse);
     const radius = getWorldRadius(getOcclusionMesh(body)) ?? 0;
-    const screenRadius = radius * height /
-      (2 * Math.tan(camera.fov * Math.PI / 360) * Math.max(radius, -labelViewPosition.z));
-    const clearance = Math.max(18, screenRadius * OUTLINE_SCALE + 10);
+    // Project the tangent to a sphere. Projecting its equator underestimates
+    // the silhouette at high zoom, especially when the camera is close.
+    const depth = -labelViewPosition.z;
+    const focalLength = height / (2 * Math.tan(camera.fov * Math.PI / 360));
+    const screenRadius = depth > radius ? radius * focalLength / Math.sqrt(depth ** 2 - radius ** 2) : height;
+    const clearance = Math.max(18, screenRadius + 12);
+    // Reserve the disk even when the selected body's own label cannot fit.
+    if (body === getSelectedObject()) {
+      placedLabels.push({ left: x - screenRadius, right: x + screenRadius,
+        top: y - screenRadius, bottom: y + screenRadius });
+    }
     const candidates = [
       [x + clearance, y - size.height / 2], [x - size.width - clearance, y - size.height / 2],
       [x - size.width / 2, y + clearance], [x - size.width / 2, y - size.height - clearance],
       [x + clearance, y - size.height - 8], [x - size.width - clearance, y - size.height - 8],
+      [x + clearance, y + 40], [x - size.width - clearance, y + 40],
     ];
     let placement;
     for (const [left, top] of candidates) {
@@ -320,60 +324,17 @@ export function updatePlanetLabels(camera, celestialBodies) {
     label.style.display = "block";
     label.style.opacity = 1;
     const labelX = placement.left + size.width / 2, labelY = placement.top + size.height / 2;
-    const lineStart = Math.min(1, screenRadius * OUTLINE_SCALE / Math.hypot(labelX - x, labelY - y));
+    const lineStart = Math.min(1, screenRadius / Math.hypot(labelX - x, labelY - y));
     updateLabelConnector(body, x + (labelX - x) * lineStart, y + (labelY - y) * lineStart, labelX, labelY);
   }
 }
-function setupLabelToggles() {
-  planetLabelBtn = document.getElementById("togglePlanetLabelsBtn");
-  moonLabelBtn = document.getElementById("toggleMoonLabelsBtn");
-  if (!planetLabelBtn || !moonLabelBtn) return;
-
-  const syncToggleButtonState = () => {
-    planetLabelBtn.textContent = planetLabelsVisible ? "Hide Planet Labels" : "Show Planet Labels";
-    planetLabelBtn.setAttribute("aria-pressed", String(planetLabelsVisible));
-    moonLabelBtn.textContent = moonLabelsVisible ? "Hide Moon Labels" : "Show Moon Labels";
-    moonLabelBtn.setAttribute("aria-pressed", String(moonLabelsVisible));
-  };
-
-  if (planetLabelToggleHandler) {
-    planetLabelBtn.removeEventListener("click", planetLabelToggleHandler);
-  }
-  planetLabelToggleHandler = () => {
-    planetLabelsVisible = !planetLabelsVisible;
-    syncToggleButtonState();
-    updateLabelsVisibility();
-  };
-  planetLabelBtn.addEventListener("click", planetLabelToggleHandler);
-
-  if (moonLabelToggleHandler) {
-    moonLabelBtn.removeEventListener("click", moonLabelToggleHandler);
-  }
-  moonLabelToggleHandler = () => {
-    moonLabelsVisible = !moonLabelsVisible;
-    syncToggleButtonState();
-    updateLabelsVisibility();
-  };
-  moonLabelBtn.addEventListener("click", moonLabelToggleHandler);
-
-  syncToggleButtonState();
+export function setLabelVisibility(planets, moons) {
+  planetLabelsVisible = planets;
+  moonLabelsVisible = moons;
+  updateLabelsVisibility();
 }
 
-/* ---------------------------------------------------------------------- */
-/*                        Object info panel                               */
-/* ---------------------------------------------------------------------- */
-
 export function cleanupLabels() {
-  if (planetLabelBtn && planetLabelToggleHandler) {
-    planetLabelBtn.removeEventListener("click", planetLabelToggleHandler);
-  }
-  if (moonLabelBtn && moonLabelToggleHandler) {
-    moonLabelBtn.removeEventListener("click", moonLabelToggleHandler);
-  }
-  planetLabelToggleHandler = null;
-  moonLabelToggleHandler = null;
-  planetLabelBtn = null;
-  moonLabelBtn = null;
   // Clear planet labels
   planetLabels.forEach((label) => {
     if (label.parentElement) {

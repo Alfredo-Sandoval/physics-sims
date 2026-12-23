@@ -24,6 +24,7 @@ const state = {
   timeRevision: 0,
   followTarget: null,
   followDistance: 50,
+  systemView: false,
   followRequestId: 0,
   frameRequested: false,
   selectedObject: null,
@@ -112,7 +113,8 @@ export function seekToDays(days) {
   emit("render");
 }
 
-export const updateFollowTarget = (target, distance) => {
+export const updateFollowTarget = (target, distance, systemView = false) => {
+  state.systemView = systemView;
   state.followTarget = target ?? null;
   state.followRequestId += 1;
   state.frameRequested = Boolean(target);
@@ -167,6 +169,7 @@ export const updateFollowTarget = (target, distance) => {
 };
 
 export const stopCameraFollow = () => {
+  state.systemView = false;
   state.followTarget = null;
   state.frameRequested = false;
   emit("render");
@@ -203,6 +206,7 @@ export const resetState = () => {
   state.simulationSpeed = 1;
   state.simulatedDays = 0;
   state.timeRevision = 0;
+  state.systemView = false;
   state.followTarget = null;
   state.followDistance = 50;
   state.followRequestId = 0;

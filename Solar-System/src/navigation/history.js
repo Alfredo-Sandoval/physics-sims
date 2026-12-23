@@ -8,7 +8,7 @@ export function rememberView() {
   views.push({
     position: s.camera.position.clone(), up: s.camera.up.clone(), target: s.controls.target.clone(),
     near: s.camera.near, minDistance: s.controls.minDistance,
-    selected: s.selectedObject, followed: s.followTarget,
+    selected: s.selectedObject, followed: s.followTarget, system: s.systemView,
     bodyPosition: s.followTarget?.getWorldPosition(s.camera.position.clone()),
   });
   if (views.length > 20) views.shift();
@@ -26,7 +26,7 @@ export function restorePreviousView(select, deselect) {
   if (view.followed) {
     const movement = view.followed.getWorldPosition(view.position.clone()).sub(view.bodyPosition);
     view.position.add(movement); view.target.add(movement);
-    updateFollowTarget(view.followed); cancelCameraFraming();
+    updateFollowTarget(view.followed, undefined, view.system); cancelCameraFraming();
   } else stopCameraFollow();
   s.camera.position.copy(view.position); s.camera.up.copy(view.up);
   s.camera.near = view.near; s.camera.updateProjectionMatrix();

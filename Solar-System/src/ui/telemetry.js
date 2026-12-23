@@ -1,4 +1,5 @@
 import * as CONSTANTS from "../core/config.js";
+let scaleBar;
 let speedSpan, speedRate, dayCounter, datePicker, epochLabel, frameLabel;
 let propagationMode, ephemerisSource, ephemerisRange;
 let lastDisplayedDay = null;
@@ -9,6 +10,7 @@ let ephemerisMinJD = null;
 let ephemerisMaxJD = null;
 
 export function initTelemetry() {
+  scaleBar = document.getElementById("scaleBar");
   speedSpan = document.getElementById("speedValue");
   speedRate = document.getElementById("speedRate");
   dayCounter = document.getElementById("dayCounter");
@@ -63,21 +65,20 @@ export function setEphemerisMetadata({ source, minJD, maxJD } = {}) {
   }
 }
 
+export function propagationLabel(jd) {
+  const inRange = Number.isFinite(ephemerisMinJD) && Number.isFinite(ephemerisMaxJD) &&
+    jd >= ephemerisMinJD && jd <= ephemerisMaxJD;
+  return inRange ? "Horizons ephemeris" : "Kepler approximation";
+}
+
 function updatePropagationMode(days) {
   if (!propagationMode || simulationEpochMs === null || !Number.isFinite(days)) return;
-  const simulationJD = simulationEpochMs / 86400000 + 2440587.5 + days;
-  const usingEphemeris =
-    Number.isFinite(ephemerisMinJD) &&
-    Number.isFinite(ephemerisMaxJD) &&
-    simulationJD >= ephemerisMinJD &&
-    simulationJD <= ephemerisMaxJD;
-  const mode = usingEphemeris ? "ephemeris" : "kepler";
-  if (propagationMode.dataset.mode === mode) return;
-  propagationMode.textContent = usingEphemeris
-    ? "Horizons ephemeris"
-    : "Kepler approximation";
-  propagationMode.dataset.mode = usingEphemeris ? "ephemeris" : "kepler";
+  const label = propagationLabel(simulationEpochMs / 86400000 + 2440587.5 + days);
+  if (propagationMode.textContent === label) return;
+  propagationMode.textContent = label;
+  propagationMode.dataset.mode = label === "Horizons ephemeris" ? "ephemeris" : "kepler";
 }
+
 export function updateDayCounter(days) {
   const timestamp = (simulationEpochMs ?? 0) + days * 86400000;
   const day = simulationEpochMs !== null ? Math.floor(timestamp / 86400000) : Math.floor(days);
@@ -100,7 +101,29 @@ export function updateUIDisplay(simSpeed) {
   if (speedRate) speedRate.textContent = CONSTANTS.formatSimulationRate(simSpeed);
 }
 
+// Only the plane through the orbit pivot has this scale. A body's radius and
+// the AU grid have different magnifications, so label which one the ruler uses.
+export function updateScaleBar({ camera, controls, followTarget, systemView }) {
+  const distance = camera.position.distanceTo(controls.target);
+  const body = followTarget?.userData;
+  const local = body && !systemView && distance < 14 * body.displayRadius;
+  const km = body?.config?.actualRadius * CONSTANTS.EARTH_RADIUS_KM;
+  const unit = local ? km / body.displayRadius : 1 / CONSTANTS.ORBIT_SCALE_FACTOR;
+  const perPixel = 2 * distance * Math.tan(camera.fov * Math.PI / 360) * unit / window.innerHeight;
+  const target = window.innerWidth < 768 ? 100 : 155;
+  const length = Number((perPixel * target).toPrecision(2));
+  const valid = Number.isFinite(length) && length > 0 && !(followTarget && systemView);
+  if (scaleBar.hidden === valid) scaleBar.hidden = !valid;
+  if (!valid) return;
+  const width = Math.round(length / perPixel) + "px";
+  if (scaleBar.style.width !== width) scaleBar.style.width = width;
+  const text = length.toLocaleString("en-US", { maximumSignificantDigits: 2 }) +
+    (local ? " km · " + body.name : " AU · orbits");
+  if (scaleBar.textContent !== text) scaleBar.textContent = text;
+}
+
 export function cleanupTelemetry() {
+  scaleBar = null;
   speedSpan = speedRate = dayCounter = datePicker = epochLabel = frameLabel = null;
   propagationMode = ephemerisSource = ephemerisRange = null;
   ephemerisMinJD = ephemerisMaxJD = simulationEpochMs = null;

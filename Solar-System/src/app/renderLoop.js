@@ -11,6 +11,25 @@ import { updateJupiterTrojans } from "../rendering/belts/trojans.js";
 import { getState, getSimulationSpeed, getSimulatedDays, setSimulatedDays, getAsteroidBelt } from "../core/state.js";
 import { on } from "../core/events.js";
 
+function frameBesidePanel(camera, selected) {
+  const { innerWidth: width, innerHeight: height } = window;
+  const tour = document.querySelector(".learning-tools-tour:not([hidden])");
+  if ((!selected && !tour) || document.body.classList.contains("presenting")) {
+    if (camera.view?.enabled) camera.clearViewOffset();
+    return;
+  }
+  const portrait = width <= 768 && height > width;
+  const dock = document.getElementById("inspectionDock").getBoundingClientRect();
+  const top = document.getElementById("metadataDock").getBoundingClientRect().bottom;
+  const margin = height <= 580 ? 0.2 : 0.1;
+  const x = portrait ? 0 : Math.round(Math.min(width * margin, dock.width * 0.46));
+  const y = portrait ? Math.max(0, Math.round((height - top - dock.top) / 2)) : 0;
+  const v = camera.view;
+  if (!v?.enabled || v.offsetX !== x || v.offsetY !== y || v.width !== width || v.height !== height) {
+    camera.setViewOffset(width, height, x, y, width, height);
+  }
+}
+
 export function startAnimationLoop({ scene, camera, renderer, controls, clock, planets, celestialBodies, shadowManager, performanceTuner, orbitWorker }) {
   let frameId = null, rendering = false, stopped = false;
   let lastDay = null, lastRevision = -1, lastUiUpdate = 0, kuiperBelt = null;
@@ -59,6 +78,8 @@ export function startAnimationLoop({ scene, camera, renderer, controls, clock, p
     updateJupiterTrojans(scene, planets);
     cameraFollow.update(getState(), Math.max(delta, 1 / 120), reducedMotion.matches);
     const cameraChanged = controls.update();
+    frameBesidePanel(camera, getState().selectedObject);
+    UI.updateScaleBar(getState());
     camera.updateMatrixWorld();
     SceneSetup.updateBounceLight(camera, getState().selectedObject);
     detail.update(camera);

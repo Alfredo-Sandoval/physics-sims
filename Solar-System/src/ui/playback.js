@@ -26,13 +26,14 @@ function syncPlaybackUi(speed) {
   const paused = isPausedSpeed(normalized);
   const reverse = document.getElementById("reversePlaybackBtn");
   const backwards = (paused ? lastActiveSimulationSpeed : normalized) < 0;
-  if (reverse) { reverse.textContent = backwards ? "Reverse" : "Forward"; reverse.setAttribute("aria-pressed", String(backwards)); }
+  if (reverse) { reverse.title = backwards ? "Switch to forward" : "Reverse playback direction"; reverse.setAttribute("aria-pressed", String(backwards)); }
 
   if (speedSlider) speedSlider.value = String(Math.abs(normalized));
   if (speedSpan) speedSpan.textContent = normalized.toFixed(1) + "×";
   if (speedRate) speedRate.textContent = CONSTANTS.formatSimulationRate(normalized);
   if (togglePlaybackBtn) {
-    togglePlaybackBtn.textContent = paused ? "Resume" : "Pause";
+    togglePlaybackBtn.title = paused ? "Resume" : "Pause";
+    togglePlaybackBtn.setAttribute("aria-label", togglePlaybackBtn.title);
     togglePlaybackBtn.setAttribute("aria-pressed", String(!paused));
   }
   if (resetSpeedBtn) {

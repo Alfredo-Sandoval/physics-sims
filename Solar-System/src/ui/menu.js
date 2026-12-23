@@ -1,60 +1,57 @@
-import { error as logError } from "../core/logger.js";
-let menuContainer, menuToggleBtn, menuToggleHandler;
+let listeners;
 
 export function initMenuToggle() {
-  menuContainer = document.getElementById("menuContainer");
-  menuToggleBtn = document.getElementById("menuToggle");
+  cleanupMenu();
+  listeners = new AbortController();
+  const options = { signal: listeners.signal };
+  const menu = document.getElementById("menuContainer");
+  const toggle = document.getElementById("menuToggle");
+  const surface = document.getElementById("controlSurface");
+  const date = document.getElementById("datePickerContainer");
+  const compact = document.getElementById("compactInfo");
+  const summary = document.getElementById("bodySummary");
 
-  if (!menuContainer || !menuToggleBtn) {
-    logError("UI", "Menu elements not found!");
-    return;
+  function showDetails(open) {
+    summary.hidden = !open;
+    compact.setAttribute("aria-expanded", String(open));
+    compact.setAttribute("aria-label", open ? "Collapse body details" : "Expand body details");
   }
 
-  const syncMenuToggleState = (collapsed) => {
-    menuToggleBtn.setAttribute("aria-expanded", String(!collapsed));
-    menuToggleBtn.setAttribute("aria-label", collapsed ? "Open controls" : "Close controls");
-  };
-
-  const applyMenuState = (collapsed, persist = true) => {
-    const surface = document.getElementById("controlSurface");
-    if (collapsed && surface.contains(document.activeElement)) menuToggleBtn.focus();
-    surface.inert = collapsed;
-    menuContainer.classList.toggle("collapsed", collapsed);
-    // Labels live on <body>, outside the menu, so they read this class to hide behind the drawer.
-    document.body.classList.toggle("menu-open", !collapsed);
-    syncMenuToggleState(collapsed);
-    if (persist) {
-      try {
-        localStorage.setItem("menuCollapsed", String(collapsed));
-      } catch {}
+  function showView(open) {
+    if (open) date.open = false;
+    if (!open && surface.contains(document.activeElement)) toggle.focus();
+    surface.inert = !open;
+    menu.classList.toggle("collapsed", !open);
+    toggle.setAttribute("aria-expanded", String(open));
+    toggle.setAttribute("aria-label", open ? "Close view settings" : "View settings");
+  }
+  function closeOutside(event) {
+    if (!menu.contains(event.target)) showView(false);
+    if (!date.contains(event.target)) date.open = false;
+  }
+  showView(false);
+  compact.addEventListener("click", () => showDetails(summary.hidden), options);
+  toggle.addEventListener("click", () => showView(surface.inert), options);
+  window.addEventListener("solar-system:selection-changed", ({ detail }) => {
+    if (detail.name) showView(false);
+    showDetails(true);
+  }, options);
+  for (const id of ["resetCameraBtn", "wholeSystemBtn", "topDownBtn"]) {
+    document.getElementById(id).addEventListener("click", () => showView(false), options);
+  }
+  document.addEventListener("pointerdown", closeOutside, options);
+  window.addEventListener("keydown", event => {
+    if (event.key !== "Escape" || (surface.inert && !date.open)) return;
+    event.preventDefault();
+    if (date.open) {
+      date.open = false;
+      date.querySelector("summary").focus();
     }
-  };
-
-  // Phones always start collapsed so the drawer never covers the scene at load;
-  // wider screens restore the saved preference (guarded for privacy-restricted contexts).
-  const isPhone = window.matchMedia("(max-width: 768px)").matches;
-  let initiallyCollapsed = isPhone;
-  try {
-    const saved = localStorage.getItem("menuCollapsed");
-    if (saved !== null && !isPhone) initiallyCollapsed = saved === "true";
-  } catch {}
-  applyMenuState(initiallyCollapsed, false);
-
-  // Click listener (remove old handler if re-init)
-  if (menuToggleHandler) {
-    menuToggleBtn.removeEventListener("click", menuToggleHandler);
-  }
-  menuToggleHandler = () => {
-    if (!menuContainer) return;
-    const isCurrentlyCollapsed = menuContainer.classList.contains("collapsed");
-    applyMenuState(!isCurrentlyCollapsed);
-  };
-  menuToggleBtn.addEventListener("click", menuToggleHandler);
+    showView(false);
+  }, options);
 }
 
 export function cleanupMenu() {
-  menuToggleBtn?.removeEventListener("click", menuToggleHandler);
-  menuToggleHandler = null;
-  menuToggleBtn = null;
-  menuContainer = null;
+  listeners?.abort();
+  listeners = null;
 }

@@ -189,7 +189,7 @@ export async function createPlanetsAndOrbits(scene, loader, configs) {
     /* Rings ----------------------------------------------------------- */
     if (planetHasRings(cfg)) {
       // Rings lie in the equator, so they share the pole's frame.
-      await createRings(cfg, dispR, spinFrame, loader, planetScaleProfile);
+      await createRings(cfg, dispR, spinFrame, loader, planetScaleProfile, mat);
     }
 
     /* Initial placement ------------------------------------------------ */
@@ -254,7 +254,7 @@ function createAtmosphereShell(cfg, planetR, widthSegments, heightSegments) {
     emissiveIntensity: visual.emissiveIntensity,
     transparent: true,
     opacity: visual.opacity,
-    side: THREE.BackSide,
+    side: THREE.DoubleSide,
     depthWrite: false,
     blending: THREE.AdditiveBlending,
     shininess: 0,
@@ -262,6 +262,24 @@ function createAtmosphereShell(cfg, planetR, widthSegments, heightSegments) {
     toneMapped: false,
   });
 
+  // WebGL limb approximation. Fade into the night hemisphere and away from
+  // grazing angles. WebGPU retains the standard lit material.
+  atmosphereMat.onBeforeCompile = (shader) => {
+    shader.vertexShader = "varying float sunlight;\n" + shader.vertexShader.replace(
+      "#include <project_vertex>",
+      `#include <project_vertex>
+       vec3 towardSun = normalize(-(viewMatrix * modelMatrix[3]).xyz + viewMatrix[3].xyz);
+       sunlight = smoothstep(-0.24, 0.45, dot(normalize(normalMatrix * normal), towardSun));`
+    );
+    shader.fragmentShader = "varying float sunlight;\n" + shader.fragmentShader.replace(
+      "#include <opaque_fragment>",
+      `float grazing = 1.0 - abs(dot(normalize(vViewPosition), normal));
+       float limb = pow(max(0.0, grazing), 2.2);
+       outgoingLight += diffuseColor.rgb * sunlight * (0.25 + 0.65 * limb);
+       diffuseColor.a *= limb * (0.02 + 1.85 * sunlight);
+       #include <opaque_fragment>`
+    );
+  };
   const atmosphereMesh = new THREE.Mesh(atmosphereGeom, atmosphereMat);
   atmosphereMesh.renderOrder = 2;
   atmosphereMesh.raycast = () => {};
@@ -311,7 +329,7 @@ function resolveAtmosphereVisualConfig(cfg) {
     density,
     normalizedDensity,
     opacity,
-    scaleFactor: 1 + scaleOffset,
+    scaleFactor: 1 + scaleOffset * 0.58,
     emissiveIntensity: THREE.MathUtils.lerp(
       CONSTANTS.ATMOSPHERE_BASE_EMISSIVE_INTENSITY,
       CONSTANTS.ATMOSPHERE_MAX_EMISSIVE_INTENSITY,
@@ -331,7 +349,7 @@ function planetHasRings(cfg) {
   return Number.isFinite(ringCount) && ringCount > 0;
 }
 
-async function createRings(cfg, planetR, group, loader, scaleProfile = null) {
+async function createRings(cfg, planetR, group, loader, scaleProfile, planetMaterial) {
   const visual = resolveRingVisualConfig(cfg);
   if (!visual) return;
 
@@ -356,6 +374,7 @@ async function createRings(cfg, planetR, group, loader, scaleProfile = null) {
     toneMapped: false,
   });
   mat.alphaTest = visual.alphaTest;
+  shadeRingSystem(mat, planetMaterial, visual, planetR);
 
   const ring = new THREE.Mesh(geom, mat);
   ring.rotation.x = -Math.PI / 2;
@@ -364,6 +383,48 @@ async function createRings(cfg, planetR, group, loader, scaleProfile = null) {
   applyScaleModeProfile(ring, scaleProfile);
   group.add(ring);
   logDebug("CelestialBodies", `Ring added for ${cfg?.name}`, visual);
+}
+
+// In planet radii, parallel rays from the Sun intersect a unit sphere and an
+// equatorial annulus. These soft WebGL shadows follow the pole in either size mode.
+function shadeRingSystem(ring, surface, visual, radius) {
+  const varying = "varying vec3 radial, toSun, pole;\n";
+  function vertex(shader, axis) {
+    shader.uniforms.bodyRadius = { value: radius };
+    shader.vertexShader = varying + "uniform float bodyRadius;\n" + shader.vertexShader.replace(
+      "#include <project_vertex>", `#include <project_vertex>
+        radial = mat3(modelMatrix) * position / (bodyRadius * length(modelMatrix[0].xyz));
+        toSun = normalize(-modelMatrix[3].xyz);
+        pole = normalize(modelMatrix[${axis}].xyz);`);
+  }
+  ring.onBeforeCompile = shader => {
+    vertex(shader, 2);
+    shader.fragmentShader = varying + shader.fragmentShader.replace("#include <opaque_fragment>", `
+      float miss = length(cross(radial, toSun));
+      float shade = step(dot(radial, toSun), 0.0) * (1.0 - smoothstep(0.97, 1.03, miss));
+      float light = abs(dot(pole, toSun));
+      outgoingLight *= (0.82 + 0.52 * light) * (1.0 - 0.88 * shade);
+      diffuseColor.a *= 0.78 + 0.22 * sqrt(light);
+      #include <opaque_fragment>`);
+  };
+  surface.onBeforeCompile = shader => {
+    vertex(shader, 1);
+    shader.uniforms.innerRing = { value: visual.innerRadiusFactor };
+    shader.uniforms.outerRing = { value: visual.outerRadiusFactor };
+    shader.uniforms.ringOpacity = { value: visual.opacity };
+    shader.fragmentShader = varying + "uniform float innerRing, outerRing, ringOpacity;\n" +
+      shader.fragmentShader.replace("#include <opaque_fragment>", `
+        float incidence = dot(pole, toSun);
+        if (abs(incidence) > 0.002) {
+          float t = -dot(pole, radial) / incidence;
+          float r = length(radial + t * toSun);
+          float band = smoothstep(innerRing - 0.02, innerRing + 0.02, r)
+                     * (1.0 - smoothstep(outerRing - 0.02, outerRing + 0.02, r));
+          float day = smoothstep(0.0, 0.25, dot(radial, toSun));
+          if (t > 0.0) outgoingLight *= 1.0 - 0.54 * ringOpacity * band * day;
+        }
+        #include <opaque_fragment>`);
+  };
 }
 
 function resolveRingVisualConfig(cfg) {
@@ -561,7 +622,7 @@ function createMoonSystem(planetCfg, planetGroup, planetRadius, loader) {
     if (tex) {
       mat.emissiveMap = tex;
       mat.emissive = new THREE.Color(0xffffff);
-      mat.emissiveIntensity = 0.08; // Subtle boost that preserves texture details
+      mat.emissiveIntensity = 0.025;
     }
     mat.needsUpdate = true;
     const moon = new THREE.Mesh(geom, mat);

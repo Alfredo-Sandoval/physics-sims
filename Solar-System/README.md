@@ -7,23 +7,22 @@ Part of the [physics-sims](../README.md) collection.
 
 ## Run it
 
-The app uses ES modules, fetches its data as JSON, and loads Three.js from a CDN
-import map, so it must be served over HTTP rather than opened directly:
+Serve the repository root over HTTP so the app can load its modules, JSON and textures.
 
 ```bash
 cd physics-sims
 python3 -m http.server 8888
 ```
 
-Open <http://localhost:8888/Solar-System/>. An internet connection is needed the
-first time, while Three.js loads.
+Open <http://localhost:8888/Solar-System/>. The dependencies are bundled.
 
 ## Features
 
 - **Planets and moons** — texture-mapped bodies, with atmospheres and cloud
   layers where configured
-- **Approximate orbital motion** — planets follow Kepler-style orbital
-  parameters; moons use simplified paths and configured rotation periods
+- **Orbital motion** — the timeline identifies whether the planets use
+  interpolated JPL Horizons samples or the two-body Kepler approximation.
+  Moon orbits and surface rotations are illustrative.
 - **Asteroid and Kuiper belts** — rendered as point fields, with a worker
   handling the heavy position updates
 - **Time navigation** — jump immediately to a UTC date, step by one day, return
@@ -34,8 +33,8 @@ first time, while Three.js loads.
   keeps its Enhanced size and is marked not to scale. Orbital spacing still uses a
   separate scale.
 - **Focus mode** — dim the rest of the scene to highlight a selected body
-- **Information panel** — three quick measurements, one observation, visible
-  texture disclosures, and expandable facts in a fixed dock
+- **Information panel** — collapse the card without losing tracking, or open
+  Measurements and facts for physical properties and observations
 - **Toggleable labels** — planet and moon labels for spatial navigation
 - **Quiet overview** — a sparse, dim starfield, compact controls, neutral labels
   with selection emphasis, and moon paths shown only for the selected system
@@ -44,8 +43,8 @@ first time, while Three.js loads.
 - **Readable surface rotation** — fixed poles with illustrative surface spin:
   Earth turns about once every 20 seconds at 1×, and Mercury and Venus once
   per minute. Moon rotation remains tied to its orbital clock.
-- **Inspection lighting** — a soft light from the viewing direction reveals
-  the selected body's surface; labels sit outside the visible globe.
+- **Inspection lighting** — a sunlit approach, soft fill, atmospheric rims
+  and approximate ring shadows help show surface shape and depth
 - **Adaptive detail** — distant bodies use simpler geometry; close inspection
   uses finer geometry and up to 2048px textures when the source supports it
 - **Idle rendering** — paused scenes redraw for changes, then stop drawing
@@ -58,14 +57,17 @@ first time, while Three.js loads.
 - **Click a body or its label** — select it, open details, and frame it once;
   subsequent orbit, zoom, and pan gestures preserve your viewing offset while
   tracking the moving body. Dragging does not select a body.
-- **Speed slider** — adjust simulation speed (with pause/play and reset)
-- **"Go to" dropdowns** — focus a planet, then one of its moons
+- **Find** — search the Sun, planets and all modeled moons by name. Use the
+  arrow keys and Enter to choose a result. View also offers dropdowns.
+- **View moons** — frame the parent and its moons together with labels and paths
+- **Speed slider** — adjust simulation speed beside the playback controls
 - **Forward / Reverse** — change time direction, including while paused
-- **−1 day / Today / +1 day** — step or return to the present
-- **Date picker** — jump to a date at noon UTC; a new input replaces the last
+- **Timeline date** — open the date picker to jump to noon UTC, step one
+  day, return to today or reset speed to 1×
 - **Back to previous view** — restore the prior body, camera position, and tracking
-- **Follow selected body** — toggle tracking while retaining selection and camera offset
-- **Toggle buttons** — orbit lines, asteroid belt, labels, scale mode,
+- **Follow** — resume tracking with the current pan and zoom if the body is
+  visible. An offscreen target is framed again. Reduced motion skips the flight.
+- **View** — toggle orbit lines, asteroid belt, labels, scale mode,
   focus mode, shadows, and orbital planes
 - **Inner system / Whole system** — return to the inner planets or fit all eight
   planetary orbits in view
@@ -77,9 +79,59 @@ first time, while Three.js loads.
   / or Ctrl/Cmd+K searches bodies. Shortcuts work after clicking a button;
   only text fields and dropdowns keep keys to themselves
 
+## Explore
+
+**Learn** starts a seven-stop guided tour through the inner planets, Earth
+and Moon, Mars and the asteroid belt, Jupiter's moons, Saturn, the outer
+planets and a size comparison. Leaving the tour restores the initial layers.
+
+**Compare diameters** uses one scale for each group of bodies. **Measure
+diameters** lets you choose any two catalog bodies. The 3D scene retains
+its own display scale.
+
+**Distance between worlds** measures the 3D separation of the selected
+centers in AU. It samples both positions at the same instant using the
+scene's planet solver, starting when the experiment opens. The slider
+advances this separate measurement clock up to 365 days. The overhead
+diagram projects the positions onto the ecliptic.
+
+**Mean orbital speeds** compares catalog averages. **Earth’s tilt and
+seasons** moves through orbital angles from the March equinox and shows
+the latitude where the Sun is overhead for the catalog axial tilt.
+
+**Sky events** uses [NASA’s January sky guide](https://science.nasa.gov/solar-system/skywatching/whats-up-january-2026-skywatching-tips-from-nasa/)
+and [2026 eclipse list](https://eclipse.gsfc.nasa.gov/OH/OH2026.html).
+Drag the Moon through each schematic eclipse to explore alignment.
+The date button pauses at noon
+UTC on the listed day. It does not compute eclipse contacts or local visibility.
+
+**Spacecraft paths** uses a separate Sun-centered plan view to preserve a
+uniform distance scale. The time slider moves between recorded samples
+independently of the main simulation clock. The arcs connect samples and
+do not resolve individual maneuvers. Apollo 11 has a separate schematic
+Earth-to-Moon path with a progress slider and no measured positions.
+
+The three sampled paths in `data/flights.js` come from the
+[JPL Horizons API](https://ssd-api.jpl.nasa.gov/doc/horizons.html).
+Each row contains Julian day (TDB) and geometric x, y, z in J2000 ecliptic AU,
+rounded to eight decimal places. The display projects x and y and reports
+the full three-dimensional distance. Queries used `CENTER='500@10'`,
+`EPHEM_TYPE=VECTORS`, `VEC_TABLE=1`, `OUT_UNITS=AU-D` and `CSV_FORMAT=YES`.
+
+| Spacecraft | Horizons ID | First sample | Last sample | Interval |
+| --- | --- | --- | --- | --- |
+| Voyager 2 | -32 | 1977-08-22 | 1990-01-01 | 15 days |
+| Cassini | -82 | 1997-10-16 | 2004-06-29 | 8 days |
+| New Horizons | -98 | 2006-01-20 | 2018-12-28 | 15 days |
+
+**Tools** provides the [shared controls](../README.md#shared-controls). A link
+stores the camera, target, date, tracking, moon system view, layers, scale,
+focus and playback rate. Older links use the initial layer settings.
+Resume to continue at the saved rate.
+
 ## Technical details
 
-- Built with Three.js (loaded from the unpkg CDN via an import map)
+- Built with Three.js (local import map under `../shared/`)
 - Modular runtime split across focused ES modules (see below)
 - Planet and moon data live in `data/solar-system.json`, with lightweight
   annotations for placeholder texture reuse
@@ -142,7 +194,8 @@ desktop/mobile layout, worker agreement, repeatable date changes, reverse time,
 Back/Follow navigation, adaptive detail, idle drawing, and cleanup/restart.
 Regression checks cover fixed spin axes, readable rotation, direct worker
 comparison against Horizons, labels outside the globe, keyboard access, and
-drawer resizing. The runner isolates and restores the saved drawer preference.
+drawer resizing. Additional checks cover global moon search, time input,
+offscreen tracking, tour layer restoration and compact body cards.
 
 From the repository root, run `python3.12 tests/test_ephemeris_properties.py`
 with Hypothesis installed (or `uv run --python 3.12 --with hypothesis
@@ -169,14 +222,21 @@ Enhanced Visibility sizes planets as 4 × √(radius in Earth radii): Jupiter is
 42 units under the same rule and swallow Mercury's orbit, so it is capped at 19.1,
 still the largest body. Planets to Scale mode keeps that Sun size.
 
-Selection adds a white inspection light so albedo detail remains visible on
-the night side. This is an educational viewing aid, not simulated solar lighting.
+The ruler measures a plane through the camera's orbit pivot. It uses the
+orbital scale in AU for wide views and the tracked body's scale in kilometers
+for close views. The moon system view hides the ruler because the displayed
+orbits and body sizes have different magnifications.
+
+The Sun sets the day side. A shallow light falloff keeps the outer planets
+visible, and a soft inspection light reveals detail on the night side.
+The WebGL ring shadows and atmospheric rims are illustrative. The renderer
+does not calculate physical irradiance or eclipse contacts.
 
 ## Future improvements
 
 - Realistic-distance toggle (true orbital spacing, not just body sizes)
 - Additional moons for the outer planets
-- Comet and spacecraft trajectories
+- Comet trajectories and spacecraft tracks in the main 3D view
 
 ## Credits
 

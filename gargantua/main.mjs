@@ -2,10 +2,13 @@ import * as THREE from "three";
 
 import { vertexShader, fragmentShader, displayFragmentShader, bloomDownsampleShader } from "./shaders.mjs";
 import { createStarfieldTexture } from "./starfield.mjs";
+import { installTools } from "../shared/tools.mjs";
+import { range, flag } from "../shared/view.mjs";
+import { showRay } from "./kerr.mjs";
 
 const prefersReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
-// The default view recreates the Gargantua shot from Interstellar, using the
-// geometry published by the film's effects team (James et al. 2015, CQG 32
+// Reference parameters for the cinematic view follow the geometry published
+// by the visual effects team (James et al. 2015, CQG 32
 // 065001, figures 15a and 16): camera at 74.1 M = 37.05 rs and 86.56 degrees,
 // spin 0.6, and a uniform 4500 K disk with no Doppler or gravitational shift.
 // The disk radii are fitted by eye to those figures.
@@ -21,6 +24,8 @@ const FILM_LOOK = {
     fieldOfView: 19,
     glow: 0.85,
     cinema: true,
+    compareViews: false,
+    flight: "free",
 };
 const DEFAULTS = {
     ...FILM_LOOK,
@@ -174,7 +179,7 @@ function syncHud() {
         syncReadout();
         const [firstFocusable] = getHudFocusables();
         window.requestAnimationFrame(() => {
-            firstFocusable?.focus();
+            if (hudOpen && !ui.hud.contains(document.activeElement)) firstFocusable?.focus();
         });
         return;
     }
@@ -200,7 +205,9 @@ function syncAngleControl() {
 
     ui.viewPresets.forEach((button) => {
         const target = parseFloat(button.dataset.incl);
-        const isActive = Math.abs(state.cameraAngle - target) < 0.75;
+        const isActive = button.dataset.look === "film"
+            ? Object.entries(FILM_LOOK).every(([key,value]) => state[key] === value)
+            : Math.abs(state.cameraAngle - target) < 0.75;
         button.dataset.active = String(isActive);
         button.setAttribute("aria-pressed", String(isActive));
     });
@@ -222,7 +229,7 @@ function syncDiskControls() {
 
     ui.values.rin.textContent = state.diskInner.toFixed(2);
     ui.values.rout.textContent = state.diskOuter.toFixed(1);
-    ui.values.spin.textContent = state.spin.toFixed(2);
+    ui.values.spin.textContent = state.spin.toFixed(3);
     ui.values.realism.textContent = state.realism.toFixed(2);
     ui.values.temp.textContent = `${Math.round(state.diskTemperature)}K`;
     ui.values.fov.textContent = `${Math.round(state.fieldOfView)}°`;
@@ -262,6 +269,10 @@ function updateFrameAspect() {
 }
 
 function syncControls() {
+    document.getElementById("compare").setAttribute("aria-pressed",String(state.compareViews));
+    document.getElementById("comparison").hidden = !state.compareViews;
+    document.getElementById("flight").value = state.flight;
+    ui.ranges.realism.disabled = state.compareViews;
     syncDistanceControl();
     syncAngleControl();
     syncOrbitControl();
@@ -328,6 +339,9 @@ function updateDisplaySize() {
 
 function updateUniforms() {
     const uniforms = traceMaterial.uniforms;
+    document.getElementById("probe").hidden = true;
+    uniforms.compareViews.value = state.compareViews;
+    syncAngleControl();
     uniforms.cameraDistance.value = state.cameraDistance;
     uniforms.cameraAngle.value = state.cameraAngle;
     uniforms.cameraPhi.value = state.cameraPhi;
@@ -419,6 +433,19 @@ function adaptMotionScale(frameMs, timestamp) {
     }
 }
 
+function advanceCamera(dt) {
+    if (state.flight === "free") return;
+    if (state.flight === "orbit") state.cameraPhi = wrapDegrees(state.cameraPhi + 12*dt);
+    if (state.flight === "approach") {
+        state.cameraDistance = Math.max(LIMITS.cameraDistanceMin,state.cameraDistance*Math.exp(-0.15*dt));
+        if (state.cameraDistance === LIMITS.cameraDistanceMin) state.flight = "free";
+    }
+    traceMaterial.uniforms.cameraDistance.value = state.cameraDistance;
+    traceMaterial.uniforms.cameraPhi.value = state.cameraPhi;
+    sampleCount = 0;
+    syncControls();
+}
+
 function renderFrame(timestamp) {
     frameHandle = 0;
     if (!renderer || !traceMaterial) {
@@ -430,6 +457,7 @@ function renderFrame(timestamp) {
 
     const animating = state.animationEnabled && !document.hidden;
     if (animating) {
+        advanceCamera(Math.min(frameMs/1000,0.05));
         traceMaterial.uniforms.time.value += Math.min(frameMs / 1000, 0.05);
         displayMaterial.uniforms.grainSeed.value = (displayMaterial.uniforms.grainSeed.value + 17.3) % 1024;
     }
@@ -522,6 +550,7 @@ function bindRange(range, apply) {
 }
 
 function bindControls() {
+    bindExperiments();
     bindRange(ui.ranges.distance, (value) => {
         state.cameraDistance = clamp(value, LIMITS.cameraDistanceMin, LIMITS.cameraDistanceMax);
     });
@@ -593,6 +622,49 @@ function bindControls() {
     });
 }
 
+function setupTools() {
+    const fields = {
+        cameraDistance:range(5,250), cameraAngle:range(3,177), cameraPhi:range(-180,180),
+        diskInner:range(0.6,6), diskOuter:range(6,25), spin:range(0,0.998), realism:range(0,1),
+        diskTemperature:range(2500,12000), fieldOfView:range(10,90), glow:range(0,2), time:range(0,1e9),
+        cinema:flag, compareViews:flag, flight:value => ["free","orbit","approach"].includes(value),
+    };
+    function snapshot() {
+        const { animationEnabled, ...settings } = state;
+        return { ...settings,time:traceMaterial.uniforms.time.value };
+    }
+    function restore({ time, ...settings }) {
+        if (settings.diskInner < iscoRadius(settings.spin)-1e-8 ||
+            settings.diskOuter-settings.diskInner < LIMITS.diskGapMin) throw new RangeError("Invalid disk extent");
+        Object.assign(state,settings,{ animationEnabled:false });
+        traceMaterial.uniforms.time.value = time;
+        syncControls();
+        updateUniforms();
+    }
+    installTools({ name:"gargantua", canvas:renderer.domElement, fields, snapshot, restore, redraw:scheduleRender });
+}
+
+function bindExperiments() {
+    const notes = document.getElementById("physicsNotes");
+    const probe = document.getElementById("probe");
+    document.getElementById("compare").onclick = () => {
+        state.compareViews = !state.compareViews;
+        syncControls();
+        updateUniforms();
+    };
+    document.getElementById("flight").onchange = event => {
+        state.flight = event.target.value;
+        if (state.flight !== "free") toggleMotion(true);
+        updateUniforms();
+    };
+    document.getElementById("guide").onclick = () => {
+        probe.hidden = true;
+        notes.hidden = false;
+        toggleHud(false);
+    };
+    for (const panel of [notes,probe]) panel.querySelector("button").onclick = () => { panel.hidden = true; };
+}
+
 function currentPinchDistance() {
     const [a, b] = Array.from(activePointers.values());
     return Math.hypot(a.x - b.x, a.y - b.y);
@@ -608,7 +680,7 @@ function resetPointerOrigin(pointerId) {
         ...pointer,
         startX: pointer.x,
         startY: pointer.y,
-        isDragging: false,
+        isDragging: true,
     });
 }
 
@@ -706,6 +778,12 @@ function bindViewportInteractions() {
     });
 
     const endPointer = (event) => {
+        const start = activePointers.get(event.pointerId);
+        if (event.type === "pointerup" && start && !start.isDragging && activePointers.size === 1) {
+            document.getElementById("physicsNotes").hidden = true;
+            if (state.flight !== "free") toggleMotion(false);
+            showRay(state,event,traceMaterial.uniforms.frameAspect.value);
+        }
         releasePointer(event.pointerId);
     };
 
@@ -734,12 +812,17 @@ function bindGlobalEvents() {
     });
 
     window.addEventListener("keydown", (event) => {
-        const target = event.target;
-        const isInteractive = target instanceof HTMLElement &&
-            (target.tagName === "INPUT" || target.tagName === "BUTTON");
-        if (isInteractive) {
+        if (event.defaultPrevented || event.repeat) return;
+        if (event.key === "Escape") {
+            document.getElementById("probe").hidden = true;
+            document.getElementById("physicsNotes").hidden = true;
+            if (hudOpen) toggleHud(false);
             return;
         }
+        const target = event.target;
+        const isInteractive = target instanceof HTMLElement &&
+            target.matches("input, button, select");
+        if (event.ctrlKey || event.altKey || event.metaKey || (isInteractive && event.code === "Space")) return;
 
         if (event.code === "Space") {
             event.preventDefault();
@@ -761,10 +844,6 @@ function bindGlobalEvents() {
             toggleHud();
         }
 
-        if (event.key === "Escape" && hudOpen) {
-            event.preventDefault();
-            toggleHud(false);
-        }
     });
 
     if (typeof prefersReducedMotion.addEventListener === "function") {
@@ -813,6 +892,7 @@ async function init() {
             diskInner: { value: state.diskInner },
             diskOuter: { value: state.diskOuter },
             spin: { value: state.spin },
+            compareViews: { value: state.compareViews },
             realism: { value: state.realism },
             diskTemperature: { value: state.diskTemperature },
             fieldOfView: { value: state.fieldOfView },
@@ -868,6 +948,7 @@ async function init() {
     bindGlobalEvents();
     syncControls();
     syncHud();
+    setupTools();
 
     ui.loading.style.display = "none";
     invalidate();

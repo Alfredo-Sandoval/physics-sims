@@ -1,7 +1,7 @@
 import { selectObject, deselectObject } from "../ui/index.js";
 import { findCelestialBodyByName } from "../core/state.js";
 import { getSelectedObject, getCelestialBodies, getSimulationSpeed,
-  updateFollowTarget, stopCameraFollow, setSelectedObject } from "../core/state.js";
+  stopCameraFollow, setSelectedObject } from "../core/state.js";
 import { applySimulationSpeed, getResumeSpeed, isPausedSpeed, scaleSimulationSpeed } from "../ui/playback.js";
 import { targetOwnsKey } from "./shortcutTargets.js";
 
@@ -63,7 +63,7 @@ export function setupKeyboardShortcuts(scene) {
   }
 
   keyboardShortcutHandler = (e) => {
-    if (shouldIgnoreShortcutEvent(e)) return;
+    if (shouldIgnoreShortcutEvent(e) || document.querySelector("dialog[open]")) return;
     // Holding a toggle key would flicker it; only speed changes may auto-repeat.
     if (e.repeat && !["+", "=", "-", "_"].includes(e.key)) return;
 
@@ -71,14 +71,7 @@ export function setupKeyboardShortcuts(scene) {
 
     const goToBody = (name) => {
       const obj = findCelestialBodyByName(name, selectable);
-      if (obj) {
-        selectObject(obj);
-        setSelectedObject(obj);
-        updateFollowTarget(obj);
-        // Sync planet dropdown
-        const planetNav = document.getElementById("planetNav");
-        if (planetNav) planetNav.value = name;
-      }
+      if (obj) selectObject(obj);
     };
 
     switch (e.key) {

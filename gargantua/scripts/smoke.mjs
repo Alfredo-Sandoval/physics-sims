@@ -37,13 +37,13 @@ check(
 check(
     "inclination presets expose descriptive labels",
     /data-incl="89.5"[^>]*aria-label="Set edge-on view"/.test(files.html) &&
-        /data-incl="86.56"[^>]*aria-label="Recreate the Interstellar shot"/.test(files.html) &&
+        /data-incl="86.56"[^>]*aria-label="Set the cinematic inclination"/.test(files.html) &&
         /data-incl="12"[^>]*aria-label="Set top-down view"/.test(files.html),
 );
 check(
-    "shader traces geodesics with frame dragging",
-    files.shaders.includes("photonAcceleration") &&
-        /const float FRAME_DRAG = 4\.0;/.test(files.shaders),
+    "shader integrates Kerr geodesics through polar and radial turning points",
+    files.shaders.includes("stepKerr(y,v,twist") && files.shaders.includes("float carter =") &&
+        files.shaders.includes("kerrAcceleration(y4,constants)"),
 );
 const traceShader = files.shaders.slice(
     files.shaders.indexOf("export const fragmentShader"),

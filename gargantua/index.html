@@ -8,7 +8,7 @@
     <script type="importmap">
         {
             "imports": {
-                "three": "https://unpkg.com/three@0.184.0/build/three.module.js"
+                "three": "../shared/vendor/three/three.module.min.js"
             }
         }
     </script>
@@ -23,17 +23,53 @@
         </section>
     </div>
 
+    <div id="comparison" hidden><span>Cinematic</span><span>Physical shading</span></div>
+    <aside id="probe" hidden>
+        <button type="button" aria-label="Close ray path">✕</button>
+        <strong></strong>
+        <svg viewBox="0 0 280 154" aria-label="Oblique projection of the selected light path">
+            <circle cx="140" cy="77" r="6" fill="black" stroke="#ffb565"/>
+            <polyline fill="none" stroke="#9cf3e7" stroke-width="1.7"/>
+        </svg>
+        <span></span><small>Projected path · orange marks the horizon. Captured paths end inside the photon region.</small>
+    </aside>
+    <aside id="physicsNotes" hidden>
+        <button type="button" aria-label="Close guide">✕</button>
+        <strong>Reading the image</strong>
+        <svg viewBox="0 0 276 146" role="img" aria-label="Schematic edge-on disk with a dark shadow inside a thin ring and the far side arcing over it">
+            <g fill="none" stroke="#e0a677" stroke-width="7">
+                <path d="M14 79 Q72 76 82 53 C107 7 168 7 194 53 Q204 76 262 79"/>
+                <path d="M69 79 Q138 155 207 79" opacity=".65"/>
+                <circle cx="138" cy="79" r="39" stroke="#ffcfb6" stroke-width="1.8" fill="#010307"/>
+                <path d="M14 79 Q138 89 262 79" stroke="#ffdbac"/>
+            </g>
+            <path fill="none" stroke="#9cf3e7" d="M65 20 L83 20 L102 39 M199 33 L181 33 L164 51 M46 119 L65 119 L78 84 M197 126 L177 126 L145 95"/>
+            <g fill="currentColor" font-size="13"><text x="10" y="23">Far side</text>
+                <text x="204" y="37">Ring</text><text x="15" y="123">Disk</text>
+                <text x="201" y="130">Shadow</text></g>
+        </svg>
+        <p>The dark shadow marks captured directions. Light that nearly orbits the hole forms narrow rings near its edge.</p>
+        <p>The broad band is the disk. Tilt the view to see its far side bend above and below the shadow.</p>
+        <p>Compare the two views. Which side gets brighter as the gas moves toward you? Tap the scene to trace a ray.</p>
+        <small>Distances in Schwarzschild radii. ISCO is the innermost stable circular orbit. Camera paths are guided views.</small>
+    </aside>
     <aside id="hud" class="hud" aria-hidden="true">
         <div class="hud__inner">
+            <div class="lab-actions">
+                <button id="compare" aria-pressed="false">Compare</button>
+                <button id="guide">Guide</button>
+                <select id="flight" aria-label="Camera path"><option value="free">Free view</option><option value="orbit">Orbit</option><option value="approach">Approach</option></select>
+                <button id="hudClose" type="button" aria-label="Hide controls">&#x2715;</button>
+            </div>
             <div class="hud__row">
                 <div class="hud__group">
                     <div class="ctrl">
-                        <label for="distance">Dist</label>
+                        <label for="distance">Distance</label>
                         <input type="range" id="distance" min="5" max="250" value="37.05" step="0.05">
                         <span id="distVal" class="value">37.0</span>
                     </div>
                     <div class="ctrl">
-                        <label for="angle" title="Viewing inclination: 0° looks down the spin axis, 90° is edge-on">Incl</label>
+                        <label for="angle" title="Viewing inclination: 0° looks down the spin axis, 90° is edge-on">Tilt</label>
                         <input type="range" id="angle" min="3" max="177" value="86.56" step="0.01">
                         <span id="angleVal" class="value">86.6°</span>
                     </div>
@@ -48,7 +84,7 @@
 
                 <div class="view-presets" role="group" aria-label="Inclination presets">
                     <button type="button" data-incl="89.5" aria-label="Set edge-on view" aria-pressed="false">Edge</button>
-                    <button type="button" data-incl="86.56" data-look="film" aria-label="Recreate the Interstellar shot" aria-pressed="true">Film</button>
+                    <button type="button" data-incl="86.56" data-look="film" aria-label="Set the cinematic inclination" aria-pressed="true">Film</button>
                     <button type="button" data-incl="12" aria-label="Set top-down view" aria-pressed="false">Top</button>
                 </div>
 
@@ -57,7 +93,6 @@
                 <div class="hud__group">
                     <button id="toggleMotion" type="button" data-active="false" aria-pressed="false">Play</button>
                     <button id="resetView" class="secondary" type="button">Reset</button>
-                    <button id="hudClose" class="secondary" type="button" aria-label="Hide controls">&#x2715;</button>
                 </div>
             </div>
 
@@ -76,7 +111,7 @@
                     </div>
                     <div class="ctrl">
                         <label for="spin">Spin</label>
-                        <input type="range" id="spin" min="0" max="0.998" value="0.6" step="0.01">
+                        <input type="range" id="spin" min="0" max="0.998" value="0.6" step="0.001">
                         <span id="spinVal" class="value">0.60</span>
                     </div>
                 </div>
@@ -86,7 +121,7 @@
                 <span class="hud__row-label">Look</span>
                 <div class="hud__group">
                     <div class="ctrl">
-                        <label for="realism" title="0 matches the film: no Doppler or gravitational shift and an evenly lit disk. 1 is physical.">Real</label>
+                        <label for="realism" title="0 gives uniform emission. 1 includes a temperature gradient and frequency shifts.">Shading</label>
                         <input type="range" id="realism" min="0" max="1" value="0" step="0.05">
                         <span id="realismVal" class="value">0.00</span>
                     </div>
@@ -96,7 +131,7 @@
                         <span id="tempVal" class="value">4500K</span>
                     </div>
                     <div class="ctrl">
-                        <label for="fov" title="Vertical field of view of the camera lens">FOV</label>
+                        <label for="fov" title="Field of view across the shorter dimension of the image">FOV</label>
                         <input type="range" id="fov" min="10" max="90" value="19" step="1">
                         <span id="fovVal" class="value">19°</span>
                     </div>

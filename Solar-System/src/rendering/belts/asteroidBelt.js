@@ -104,6 +104,7 @@ export function createAsteroidBelt(scene, loader) {
     color: 0x88837a,
     transparent: true,
     opacity: 0.16,
+    side: THREE.DoubleSide,
     depthWrite: false,
   });
   const impostor = new THREE.Mesh(impostorGeom, impostorMat);
@@ -538,10 +539,10 @@ export function updateAsteroidBelt(belt, deltaTime, timeChanged = true) {
   const ratio = Number.isFinite(distance) && beltRadius > 0 ? distance / beltRadius : null;
   const useImpostor = Number.isFinite(ratio) ? ratio > 5.0 : false;
   const impostor = belt.userData.impostor ?? belt.getObjectByName("AsteroidBeltImpostor");
-  if (impostor) impostor.visible = useImpostor;
+  if (impostor) impostor.visible = useImpostor || belt.userData.highlighted === true;
   const showInstances = !useImpostor;
   const dust = belt.userData.dust ?? belt.getObjectByName("AsteroidBeltDust");
-  if (dust) dust.visible = showInstances;
+  if (dust) dust.visible = showInstances || belt.userData.highlighted === true;
   const interval = getBeltUpdateIntervalMs(distance, beltRadius);
   const lastUpdateMs = belt.userData.lastUpdateMs ?? 0;
   const forceUpdate = belt.userData.useImpostor !== useImpostor;

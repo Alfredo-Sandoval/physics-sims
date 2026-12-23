@@ -24,6 +24,9 @@ import { createOrbitWorkerClient } from "../simulation/orbitWorkerClient.js";
 import { startAnimationLoop } from "./renderLoop.js";
 import { createJupiterTrojans } from "../rendering/belts/trojans.js";
 import { setupDatePicker } from "../ui/dateControl.js";
+import { setupViewTools } from "../ui/viewTools.js";
+import { initLearningTools } from "../ui/learningTools.js";
+import { setupExplorer } from "../ui/explore.js";
 import { showLoadingScreen, showErrorMessage, clearErrorMessage } from "../ui/appStatus.js";
 import { setupPlanetDropdown } from "../ui/planetDropdown.js";
 import { createFrameTimer, checkMemoryUsage, MEMORY_CHECK_INTERVAL } from "./timing.js";
@@ -54,6 +57,9 @@ let memoryCheckIntervalId = null;
 let resizeHandler = null;
 let stopAnimationLoop = null;
 let cleanupDateControl;
+let learningTools;
+let cleanupExplorer;
+let cleanupViewTools;
 
 let orbitWorker;
 
@@ -256,13 +262,16 @@ export async function init() {
       logError("Init", "CRITICAL: celestialBodies array is empty or invalid!");
     }
     setupPointerEvents(scene, camera, renderer, celestialBodies);
-    setupUIControls(planetConfigs, celestialBodies, scene);
+    const modes = setupUIControls(planetConfigs, celestialBodies, scene);
     // User gestures cancel automatic framing while preserving target tracking.
     setupZoomDetection(renderer, controls);
     setupKeyboardShortcuts(scene);
 
     /* Date picker setup */
     cleanupDateControl = setupDatePicker({ simulationEpochJD, simulationEpochDateUtc });
+    cleanupExplorer = setupExplorer(simulationEpochJD);
+    cleanupViewTools = setupViewTools(modes);
+    learningTools = initLearningTools({ modes });
 
     /* Kick off animation loop */
     stopAnimationLoop = startAnimationLoop({ scene, camera, renderer, controls, clock, planets, celestialBodies, shadowManager, performanceTuner, orbitWorker });
@@ -314,6 +323,8 @@ export function cleanup() {
   stopAnimationLoop = null;
 
   detachResizeHandler();
+  learningTools?.destroy();
+  learningTools = null;
   cleanupControls();
   cleanupPointerListeners();
   cleanupZoomDetectionListeners();
@@ -321,6 +332,10 @@ export function cleanup() {
   controls?.dispose();
   cleanupDateControl?.();
   cleanupDateControl = null;
+  cleanupExplorer?.();
+  cleanupExplorer = null;
+  cleanupViewTools?.();
+  cleanupViewTools = null;
 
   if (memoryCheckIntervalId) {
     clearInterval(memoryCheckIntervalId);

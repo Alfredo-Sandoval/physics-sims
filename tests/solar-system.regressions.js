@@ -157,6 +157,13 @@ export async function checkKeyboard(win, { assert, waitFor, app, playback, state
   assert(doc.activeElement === pause, "the search palette returns focus where it opened");
   press("Escape");
   assert(selectedName() === null && state.planets.length > 0, "Escape still deselects after using the palette");
+  win.__solarSystemLearningTools.api.openCommandPalette("Europa");
+  press("Enter", doc.activeElement);
+  assert(selectedName() === "Europa" && doc.getElementById("planetNav").value === "Jupiter",
+    "global search selects a moon and syncs its parent without a prior selection");
+  doc.getElementById("systemBtn").click();
+  assert(state.systemView && selectedName() === "Jupiter", "View moons frames the parent system");
+  doc.getElementById("toggleMoonLabelsBtn").click();
 
   press("8");
   doc.getElementById("topDownBtn").click();
@@ -258,9 +265,12 @@ export async function checkMenu(win, { assert, waitFor }) {
   const doc = win.document;
   const toggle = doc.getElementById("menuToggle");
   const surface = doc.getElementById("controlSurface");
-  toggle.focus(); toggle.click();
-  doc.getElementById("speedSlider").focus();
+  toggle.focus();
+  doc.getElementById("planetNav").focus();
   assert(doc.activeElement === toggle, "collapsed controls cannot steal keyboard focus");
+  const speed = doc.getElementById("speedSlider");
+  speed.focus();
+  assert(doc.activeElement === speed, "the timeline stays keyboard-accessible outside view settings");
   const frame = win.frameElement;
   const originalWidth = frame.style.width;
   frame.style.width = "390px";
@@ -275,7 +285,7 @@ export async function checkMenu(win, { assert, waitFor }) {
   }, "collapsed control opener remains visible and clickable after phone-to-desktop resize");
   assert(true, "control opener survives resizing across the phone breakpoint");
   toggle.click();
-  doc.getElementById("speedSlider").focus();
+  doc.getElementById("planetNav").focus();
   assert(surface.contains(doc.activeElement), "reopened controls accept keyboard focus");
   frame.style.width = originalWidth;
 }

@@ -38,7 +38,7 @@ export function setupCamera() {
     60,
     width / height,
     0.1,
-    CONSTANTS.STARFIELD_RADIUS * 3 // far plane covers stars
+    CONSTANTS.STARFIELD_RADIUS * 6 // Account for portrait views of the outer orbits.
   );
   camera.position.copy(getInnerSystemCameraPosition(camera));
   return camera;
@@ -106,7 +106,7 @@ export function setupControls(camera, renderer) {
     CONSTANTS.SUN_RADIUS * CONSTANTS.ZOOM.NEAR_SUN_FACTOR
   );
   // The sky follows the camera; this keeps the far edge of the Kuiper belt inside the far plane.
-  controls.maxDistance = CONSTANTS.STARFIELD_RADIUS * 2;
+  controls.maxDistance = CONSTANTS.STARFIELD_RADIUS * 5;
   controls.target.set(0, 0, 0);
   controls.update();
   return controls;

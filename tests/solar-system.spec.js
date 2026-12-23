@@ -65,7 +65,7 @@ async function runSolarSystemSmoke() {
   assert(planetNav, "planet dropdown exists");
   assert(moonNav, "moon dropdown exists");
   assert(menuToggle?.getAttribute("aria-controls") === "controlSurface", "menu toggle names its controlled surface");
-  assert(menuToggle?.getAttribute("aria-expanded") === "true", "desktop menu exposes its expanded state");
+  assert(menuToggle?.getAttribute("aria-expanded") === "false", "desktop view settings start collapsed");
   await checkMenu(win, { assert, waitFor });
   assert([...planetNav.options].some((option) => option.value === "Earth"), "planet dropdown includes Earth");
   assert(![...planetNav.options].some((option) => option.value === "Moon"), "planet dropdown does not mix moon entries");
@@ -189,11 +189,21 @@ async function runSolarSystemSmoke() {
   assert(state.followTarget === null, "view presets release body tracking");
   scaleButton.click();
 
+  const initialMoonLabels = moonLabelBtn.getAttribute("aria-pressed");
   win.__solarSystemLearningTools.api.startTour();
   const tourRect = doc.querySelector(".learning-tools-tour").getBoundingClientRect();
   const tourInfoRect = doc.getElementById("info").getBoundingClientRect();
   assert(tourRect.top >= tourInfoRect.bottom, "tour and body card share space without overlap");
-  win.__solarSystemLearningTools.api.endTour();
+  const tour = win.__solarSystemLearningTools.api;
+  tour.nextTourStop();
+  assert(state.systemView && state.selectedObject === earth, "Moon lesson frames the whole Earth system");
+  tour.nextTourStop();
+  await waitFor(() => state.asteroidBelt.userData.impostor.visible, "belt highlight is visible from ecliptic north");
+  tour.startTour(6);
+  assert(doc.querySelectorAll(".tour-figure circle").length === 2, "the last stop compares two diameters directly");
+  tour.endTour();
+  assert(moonLabelBtn.getAttribute("aria-pressed") === initialMoonLabels && !state.asteroidBelt.userData.highlighted,
+    "the tour restores label and belt visibility settings");
 
   const missingTextureNotes = await fetch("../Solar-System/data/solar-system.json")
     .then((res) => res.json())
@@ -212,7 +222,6 @@ async function runSolarSystemSmoke() {
 
   await runBehaviorChecks(win, { assert, wait, waitFor });
 
-  localStorage.removeItem("menuCollapsed");
   const mobileFrame = document.createElement("iframe");
   mobileFrame.title = "Solar System mobile app under test";
   mobileFrame.src = "../Solar-System/?worker=off";
@@ -258,7 +267,14 @@ async function runSolarSystemSmoke() {
   const mobilePlanetNav = mobileDoc.getElementById("planetNav");
   mobilePlanetNav.value = "Earth";
   mobilePlanetNav.dispatchEvent(new Event("change", { bubbles: true }));
-  mobileToggle.click();
+  assert(mobileSurface.inert && mobileToggle.getAttribute("aria-expanded") === "false",
+    "selecting a planet dismisses the mobile drawer");
+  const compact = mobileDoc.getElementById("compactInfo");
+  compact.click();
+  assert(mobileDoc.getElementById("bodySummary").hidden && compact.getAttribute("aria-expanded") === "false" &&
+    mobileState.getState().followTarget?.userData.name === "Earth", "a compact mobile card preserves tracking");
+  compact.click();
+  assert(!mobileDoc.getElementById("bodySummary").hidden, "the mobile card restores its measurements");
   const firstDistance = mobileDoc.getElementById("info-distance").textContent;
   await waitFor(() => mobileDoc.getElementById("info-distance").textContent !== firstDistance,
     "mobile planet distance remains live");
@@ -298,8 +314,6 @@ async function runSolarSystemSmoke() {
 
 }
 
-const savedMenuPreference = localStorage.getItem("menuCollapsed");
-localStorage.removeItem("menuCollapsed");
 runSolarSystemSmoke()
   .then(() => {
     log("DONE all browser checks passed");
@@ -309,8 +323,4 @@ runSolarSystemSmoke()
     log(`FAIL ${error.stack || error.message}`);
     document.body.dataset.testStatus = "failed";
     throw error;
-  })
-  .finally(() => {
-    if (savedMenuPreference === null) localStorage.removeItem("menuCollapsed");
-    else localStorage.setItem("menuCollapsed", savedMenuPreference);
   });

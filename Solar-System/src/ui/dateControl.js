@@ -7,6 +7,9 @@ export function setupDatePicker({ simulationEpochJD, simulationEpochDateUtc }) {
     ? (simulationEpochJD - 2440587.5) * 86400000
     : Date.parse(simulationEpochDateUtc ?? "2000-01-01T12:00:00Z");
   function jump(timestamp) { seekToDays((timestamp - epoch) / 86400000); }
+  input.addEventListener("blur", () => {
+    input.value = new Date(epoch + getSimulatedDays() * 86400000).toISOString().slice(0, 10);
+  }, { signal: listeners.signal });
   input.addEventListener("change", () => {
     const timestamp = Date.parse(input.value + "T12:00:00Z");
     if (Number.isFinite(timestamp)) jump(timestamp);

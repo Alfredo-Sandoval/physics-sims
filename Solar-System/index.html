@@ -11,13 +11,7 @@
     <link rel="shortcut icon" href="../favicon.svg" />
     <link rel="apple-touch-icon" href="../favicon.svg" />
 
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap"
-      rel="stylesheet"
-    />
-
+    <link rel="stylesheet" href="../shared/tools.css" />
     <link rel="stylesheet" href="./src/ui/styles.css" />
     <link rel="stylesheet" href="./src/ui/learningTools.css" />
   </head>
@@ -29,59 +23,64 @@
     <!-- Error Overlay -->
     <div id="errorOverlay"></div>
 
-    <!-- Collapsible menu -->
-    <div id="menuContainer" aria-label="Solar system controls">
-      <button
-        id="menuToggle"
-        type="button"
-        aria-label="Open controls"
-        aria-controls="controlSurface"
-        aria-expanded="true"
-      ></button>
-
-      <div id="controlSurface" class="control-surface">
-        <section class="control-section control-section-time" aria-labelledby="controls-time-heading">
-          <h2 id="controls-time-heading" class="control-section-title">Time</h2>
-          <div class="control-section-body">
-            <div id="controls" class="control-block">
-              <label class="speed-control">
-                <span class="control-label">Speed</span>
-                <input
-                  type="range"
-                  id="speedSlider"
-                  min="0"
-                  max="5"
-                  step="0.1"
-                  value="1"
-                  aria-label="Simulation speed"
-                />
-                <span id="speedValue">1.0×</span>
-                <span id="speedRate" class="speed-rate">6.1 simulated days/s · 1 Earth year/min</span>
-              </label>
-              <div class="btnRow speed-actions" role="group" aria-label="Playback controls">
-                <button id="togglePlaybackBtn" class="controlBtn" type="button" aria-pressed="true">
-                  Pause
-                </button>
-                <button id="reversePlaybackBtn" class="controlBtn" type="button" aria-label="Reverse playback direction" aria-pressed="false">Forward</button>
-                <button id="resetSpeedBtn" class="controlBtn" type="button">Reset&nbsp;(1x)</button>
-              </div>
+    <nav id="searchBar" aria-label="Find a destination">
+      <button id="backViewBtn" aria-label="Back to previous view" title="Back to previous view" disabled>
+        <svg viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7"/></svg>
+      </button>
+      <button id="findBody" aria-haspopup="dialog" aria-label="Find a planet or moon">
+        <svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+        <span>Find a planet or moon</span><kbd>/</kbd>
+      </button>
+    </nav>
+    <div id="metadataDock">
+      <button id="explore" aria-haspopup="dialog">Explore</button>
+    </div>
+    <div id="timeline">
+      <div id="simMetadata">
+        <span id="propagationStatus"><span id="propagationMode">--</span></span>
+        <span id="scaleIndicator" role="status">Enhanced scale</span>
+        <span id="motionNote" hidden>Illustrative spin</span>
+      </div>
+      <section id="controls" aria-label="Playback controls">
+        <button id="reversePlaybackBtn" aria-label="Reverse playback direction" title="Reverse playback direction" aria-pressed="false">
+          <svg viewBox="0 0 24 24"><path d="M4 5v14M19 5 8 12l11 7Z"/></svg>
+        </button>
+        <button id="togglePlaybackBtn" aria-label="Pause" title="Pause" aria-pressed="true">
+          <svg viewBox="0 0 24 24"><path class="pause" d="M8 5v14m8-14v14"/><path class="play" d="M7 4v16l13-8Z"/></svg>
+        </button>
+        <input type="range" id="speedSlider" min="0" max="5" step="0.1" value="1" aria-label="Simulation speed" aria-describedby="speedRate" />
+        <span id="speedValue">1.0×</span>
+        <details id="datePickerContainer">
+          <summary aria-label="Simulation date and playback settings" title="Simulation date and playback settings">
+            <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 2v6m10-6v6M3 11h18"/></svg>
+            <span id="dayCounter">--</span>
+          </summary>
+          <div id="timePanel">
+            <label for="datePicker">Jump to date (UTC)</label>
+            <input type="date" id="datePicker" aria-describedby="datePickerHint" />
+            <div class="time-step-actions">
+              <button id="stepBackDayBtn" aria-label="Step back one day">−1 day</button>
+              <button id="todayBtn">Today</button>
+              <button id="stepForwardDayBtn" aria-label="Step forward one day">+1 day</button>
             </div>
-
-            <div id="datePickerContainer" class="control-block">
-              <label for="datePicker">Jump to date (UTC):</label>
-              <input type="date" id="datePicker" aria-label="Jump to a specific date" />
-              <div class="time-step-actions" role="group" aria-label="Step through time">
-                <button id="stepBackDayBtn" class="controlBtn" type="button" aria-label="Step back one day">−1 day</button>
-                <button id="todayBtn" class="controlBtn" type="button">Today</button>
-                <button id="stepForwardDayBtn" class="controlBtn" type="button" aria-label="Step forward one day">+1 day</button>
-              </div>
-              <span id="datePickerHint" class="control-hint">
-                Jumps and day steps keep your playback state.
-              </span>
-            </div>
+            <span id="datePickerHint" class="control-hint">Jumping to a date keeps your playback speed.</span>
+            <span id="speedRate">6.1 simulated days/s · 1 Earth year/min</span>
+            <button id="resetSpeedBtn">Reset to 1×</button>
           </div>
-        </section>
-
+        </details>
+      </section>
+    </div>
+    <div id="scaleBar" hidden></div>
+    <div id="menuContainer" class="collapsed">
+      <div id="cameraBar" role="group" aria-label="Camera controls">
+        <button id="zoomIn" aria-label="Zoom in" title="Zoom in"><svg viewBox="0 0 24 24"><path d="M3 12h18M12 3v18"/></svg></button>
+        <button id="zoomOut" aria-label="Zoom out" title="Zoom out"><svg viewBox="0 0 24 24"><path d="M3 12h18"/></svg></button>
+        <button id="menuToggle" aria-controls="controlSurface" aria-expanded="false">
+          <svg viewBox="0 0 24 24"><path d="m2 7 10-5 10 5-10 5ZM2 12l10 5 10-5M2 17l10 5 10-5"/></svg>View
+          <svg viewBox="0 0 24 24" class="chevron"><path d="m5 9 7 7 7-7"/></svg>
+        </button>
+      </div>
+      <div id="controlSurface" class="control-surface" inert>
         <section
           class="control-section control-section-navigate"
           aria-labelledby="controls-navigate-heading"
@@ -113,14 +112,10 @@
               </select>
             </div>
 
-            <div class="navigation-state-actions">
-              <button id="backViewBtn" class="controlBtn" type="button" disabled>Back to previous view</button>
-              <button id="trackBodyBtn" class="controlBtn" type="button" aria-pressed="false" disabled>Follow selected body</button>
-            </div>
             <div class="control-block control-action-group">
               <button id="resetCameraBtn" class="controlBtn" type="button">Inner system</button>
               <button id="wholeSystemBtn" class="controlBtn" type="button">Whole system</button>
-              <button id="topDownBtn" class="controlBtn" type="button">Top-Down (Ecliptic)</button>
+              <button id="topDownBtn" class="controlBtn" type="button">Top down</button>
             </div>
             <p class="navigation-hint">Drag to orbit. Scroll or pinch to zoom. Right-drag or use two fingers to pan.</p>
           </div>
@@ -131,7 +126,7 @@
             class="control-section control-section-view"
             aria-labelledby="controls-view-heading"
           >
-            <summary id="controls-view-heading" class="control-section-title">View / layers</summary>
+            <summary id="controls-view-heading" class="control-section-title">Layers</summary>
             <div class="control-section-body">
               <button id="toggleOrbitsBtn" class="controlBtn" type="button">Toggle Orbits</button>
               <span class="control-hint">Select a planet or moon to see its moon paths.</span>
@@ -152,7 +147,7 @@
             class="control-section control-section-advanced"
             aria-labelledby="controls-advanced-heading"
           >
-            <summary id="controls-advanced-heading" class="control-section-title">Scale / rendering</summary>
+            <summary id="controls-advanced-heading" class="control-section-title">Scale and rendering</summary>
             <div class="control-section-body">
               <div class="btnRow">
                 <button
@@ -173,30 +168,16 @@
                 </button>
               </div>
               <label><input type="checkbox" id="planesCheckbox" /> Orbital Planes</label>
-              <label><input type="checkbox" id="shadowsCheckbox" /> Shadows</label>
+              <label><input type="checkbox" id="shadowsCheckbox" /> Shadow maps</label>
             </div>
           </details>
-        </div>
-      </div>
-    </div>
-
-    <aside id="inspectionDock" aria-label="Simulation context and body details">
-      <div id="metadataDock">
-        <div id="simMetadata">
-          <div class="meta-pill meta-pill-strong">
-            <span class="meta-label">Simulation date</span>
-            <span class="meta-value" id="dayCounter">--</span>
-          </div>
-          <div id="scaleIndicator" class="meta-pill" role="status" aria-live="polite">
-            Scale Mode: Enhanced Visibility
-          </div>
         </div>
         <details id="modelAssumptions" class="model-assumptions">
           <summary id="model-assumptions-title">Model notes</summary>
           <dl class="model-metadata">
             <div><dt>Data epoch</dt><dd id="epochLabel">--</dd></div>
             <div><dt>Frame</dt><dd id="frameLabel">--</dd></div>
-            <div id="propagationStatus"><dt>Orbit model</dt><dd id="propagationMode">--</dd></div>
+
           </dl>
           <ul>
             <li><strong>Body sizes:</strong> Enhanced mode enlarges bodies independently. Planets-to-scale mode keeps planets and moons at true relative sizes; the Sun, which would be ten Jupiters across, is drawn smaller and not to scale. Select a body to inspect it closely.</li>
@@ -204,68 +185,97 @@
             <li><strong>Inventory:</strong> Moons, belts, and rings are illustrative selections. Body cards identify reused textures.</li>
             <li><strong>Rate:</strong> At 1×, one Earth year passes in 60 real seconds.</li>
             <li><strong>Surface rotation:</strong> Illustrative spins make each planet's surface readable. Earth turns about once every 20 seconds at 1×; Mercury and Venus turn once per minute. Surface orientations do not represent the displayed date's physical rotation.</li>
-            <li><strong>Inspection lighting:</strong> A soft view light reveals the selected body's surface, including its night side.</li>
+            <li><strong>Inspection lighting:</strong> Sunlight sets the day side. Fill light, atmospheric glow and ring shadows are illustrative.</li>
             <li><strong>Source:</strong> <span id="ephemerisSource">NASA/JPL Horizons</span> state vectors,
-              <span id="ephemerisRange">valid range loading…</span>. Outside this interval, the app uses a two-body Kepler approximation. Moon paths and epoch phases are illustrative and repeatable; they are not measured lunar ephemerides.</li>
+              <span id="ephemerisRange">valid range loading…</span>. Outside this interval, the app uses a two-body Kepler approximation. Moon paths and phases are illustrative. The shortest orbits are slowed for visibility.</li>
           </ul>
         </details>
       </div>
-
+    </div>
+    <aside id="inspectionDock" aria-label="Selected body and guided tour">
       <section id="info" aria-labelledby="info-title">
         <div class="info-header">
           <h3 id="info-title">Select a body</h3>
           <div class="info-type-badge" id="info-type-badge">Unknown</div>
         </div>
-        <div class="info-quick-stats">
-          <div class="quick-stat">
-            <div class="stat-label" id="info-distance-label">Distance from Sun</div>
-            <div class="stat-value" id="info-distance">--</div>
+        <button id="compactInfo" type="button" aria-label="Collapse body details" aria-controls="bodySummary" aria-expanded="true">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 15 6-6 6 6"/></svg>
+        </button>
+        <div id="bodySummary">
+          <div class="info-quick-stats">
+            <div class="quick-stat">
+              <div class="stat-label" id="info-distance-label">Distance from Sun</div>
+              <div class="stat-value" id="info-distance">--</div>
+            </div>
+            <div class="quick-stat">
+              <div class="stat-label" id="info-size-label">Radius</div>
+              <div class="stat-value" id="info-size">--</div>
+            </div>
+            <div class="quick-stat">
+              <div class="stat-label" id="info-period-label">Orbital period</div>
+              <div class="stat-value" id="info-body-type">--</div>
+            </div>
           </div>
-          <div class="quick-stat">
-            <div class="stat-label" id="info-size-label">Radius</div>
-            <div class="stat-value" id="info-size">--</div>
-          </div>
-          <div class="quick-stat">
-            <div class="stat-label" id="info-period-label">Orbital period</div>
-            <div class="stat-value" id="info-body-type">--</div>
-          </div>
-        </div>
-        <p id="info-texture-note" class="texture-note" hidden></p>
-        <div class="info-section" id="cool-facts-section">
-          <div id="info-cool-facts" class="info-content cool-facts"></div>
-        </div>
-        <details id="info-technical">
-          <summary>Measurements and facts</summary>
-          <div class="info-section">
-            <h4>Physical properties</h4>
-            <div id="info-physical" class="info-content"></div>
-          </div>
-          <div class="info-section">
-            <h4>Orbital mechanics</h4>
-            <div id="info-orbital" class="info-content"></div>
-          </div>
-          <div class="info-section" id="info-additional-section">
-            <h4>Additional facts</h4>
-            <div id="info-details" class="info-content"></div>
-          </div>
-          <details id="info-more-facts" hidden>
-            <summary>More observations</summary>
-            <div id="info-other-facts" class="info-content cool-facts"></div>
+          <p id="info-texture-note" class="texture-note" hidden></p>
+          <details id="info-technical">
+            <summary>Measurements and facts</summary>
+            <div class="info-section" id="cool-facts-section">
+              <div id="info-cool-facts" class="info-content cool-facts"></div>
+            </div>
+            <div class="info-section">
+              <h4>Physical properties</h4>
+              <div id="info-physical" class="info-content"></div>
+            </div>
+            <div class="info-section">
+              <h4>Orbital mechanics</h4>
+              <div id="info-orbital" class="info-content"></div>
+            </div>
+            <div class="info-section" id="info-additional-section">
+              <h4>Additional facts</h4>
+              <div id="info-details" class="info-content"></div>
+            </div>
+            <details id="info-more-facts" hidden>
+              <summary>More observations</summary>
+              <div id="info-other-facts" class="info-content cool-facts"></div>
+            </details>
           </details>
-        </details>
+        </div>
+        <div class="info-actions">
+          <button id="trackBodyBtn" aria-pressed="false" disabled>
+            <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><path d="M12 2v4m0 12v4M2 12h4m12 0h4"/><circle cx="12" cy="12" r="1.5"/></svg>
+            <span>Follow</span>
+          </button>
+          <button id="systemBtn" hidden>
+            <svg viewBox="0 0 24 24"><path d="M20.9 14A9 9 0 0 1 10 3.1 9 9 0 1 0 20.9 14Z"/></svg>
+            View moons
+          </button>
+        </div>
       </section>
     </aside>
 
+    <dialog id="explorer" aria-label="Solar System experiments">
+      <form method="dialog"><strong>Explore the Solar System</strong><button aria-label="Close" class="controlBtn">✕</button></form>
+      <select id="experiment" aria-label="Choose an experiment"></select>
+      <svg id="plot" viewBox="0 0 560 244" aria-label="Comparison or flight path"></svg>
+      <div id="measurePair" hidden>
+        <select id="measureFrom" aria-label="First body"></select>
+        <select id="measureTo" aria-label="Second body"></select>
+      </div>
+      <input id="sample" type="range" min="0" aria-label="Mission progress" />
+      <output id="plotReadout"></output>
+      <p id="plotNote"></p>
+      <button class="controlBtn" type="button" id="visit">Pause on this date</button>
+    </dialog>
     <script type="importmap">
       {
         "imports": {
-          "three": "https://unpkg.com/three@0.184.0/build/three.module.js",
-          "three/addons/": "https://unpkg.com/three@0.184.0/examples/jsm/",
-          "three/webgpu": "https://unpkg.com/three@0.184.0/build/three.webgpu.js"
+          "three": "../shared/vendor/three/three.module.min.js",
+          "three/addons/": "../shared/vendor/three/",
+          "three/webgpu": "../shared/vendor/three/three.webgpu.min.js"
         }
       }
     </script>
-    <script src="https://unpkg.com/animejs@4.4.1/dist/bundles/anime.umd.min.js"></script>
+    <script src="../shared/vendor/anime.umd.min.js"></script>
 
     <script>
       if (location.protocol === "file:") {

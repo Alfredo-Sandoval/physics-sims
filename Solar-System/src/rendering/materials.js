@@ -44,7 +44,7 @@ export function createPlanetMaterial(filename, loader) {
   if (texture) {
     material.emissiveMap = texture;
     material.emissive = new THREE.Color(0xffffff);
-    material.emissiveIntensity = 0.08;
+    material.emissiveIntensity = 0.018;
   }
 
   return material;

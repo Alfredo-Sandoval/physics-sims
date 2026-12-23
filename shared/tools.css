@@ -1,0 +1,66 @@
+@import "./fonts.css";
+
+#simTools {
+  position: fixed;
+  left: 14px;
+  top: 14px;
+  z-index: 2200;
+  display: flex;
+  gap: 5px;
+  font: 600 14px/1.25 "Chakra Petch", system-ui, sans-serif;
+  color: #ebf4ff;
+}
+#simTools[data-sim=solar] { top: auto; bottom: max(14px, env(safe-area-inset-bottom)); }
+#simTools :is(button,a,input) {
+  display: inline-flex;
+  align-items: center;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 9px 12px;
+  min-height: 38px;
+  background: #101923e8;
+  text-decoration: none;
+  color: inherit;
+  font: inherit;
+  border: 1px solid #9cbbdf40;
+  border-radius: 10px;
+  cursor: pointer;
+}
+#simTools [hidden] { display: none; }
+#simTools :is(a,button):hover, #simTools [aria-expanded=true] { color: #99ead7; border-color: #8ce0df; }
+#simTools [aria-pressed=true] { color: #ffb495; }
+#simTools button:disabled { opacity: 0.6; }
+#toolPanel {
+  position: absolute;
+  top: calc(100% + 8px);
+  display: grid;
+  gap: 6px;
+  width: min(210px, 80vw);
+  max-height: calc(100dvh - 100px);
+  overflow: auto;
+  padding: 10px;
+  border: 1px solid #9cbbdf40;
+  border-radius: 14px;
+  background: #0b121bf7;
+}
+#simTools[data-sim=solar] #toolPanel { top: auto; bottom: calc(100% + 8px); }
+#simTools input { width: 100%; font: 12px "JetBrains Mono", monospace; cursor: text; }
+#toolPanel small { padding: 5px; font-weight: 400; line-height: 1.45; color: #c3d4e4; }
+#toolPanel small:empty { display: none; }
+body.presenting > :not(canvas, #viewport, #simTools),
+body.presenting #simTools > :not(#endShow) { display: none !important; }
+#endShow { opacity: 0; transition: opacity .15s; }
+#endShow:hover, #endShow:focus-visible { opacity: 1; }
+@media (pointer: coarse) { #endShow { opacity: .7; } }
+@media (max-width: 480px) {
+  #simTools { left: 10px; top: 10px; }
+  #simTools :is(button,a) { padding: 8px; min-height: 42px; }
+}
+#simTools:has(#saveVideo[aria-pressed=true]) #toolToggle::after {
+  content: "";
+  width: 7px;
+  height: 7px;
+  margin-left: 6px;
+  border-radius: 50%;
+  background: #ff815d;
+}

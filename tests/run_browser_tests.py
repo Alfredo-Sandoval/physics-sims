@@ -24,6 +24,11 @@ TIMEOUT_S = 300
 CHROMIUM_ARGS = ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"]
 
 
+class TestServer(http.server.ThreadingHTTPServer):
+    # Chromium requests many modules and textures during a single page load.
+    request_queue_size = 128
+
+
 class QuietHandler(http.server.SimpleHTTPRequestHandler):
     def log_message(self, format, *args):
         pass
@@ -31,7 +36,7 @@ class QuietHandler(http.server.SimpleHTTPRequestHandler):
 
 def main() -> int:
     handler = functools.partial(QuietHandler, directory=str(ROOT))
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    server = TestServer(("127.0.0.1", 0), handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     url = f"http://127.0.0.1:{server.server_address[1]}/tests/index.test.html"
 
