@@ -656,3 +656,82 @@ export async function checkMoonSpeeds(win, { assert, wait, waitFor, nextDraw, ap
   assert(settled.every((value, i) => Math.abs(turned(value, exact[i])) < 1e-9), "after a pause every moon is where its date puts it");
   await nextDraw(() => app.seekToDays(start));
 }
+
+export async function checkCometRide(win, { assert, waitFor, nextDraw, state, playback }) {
+  const doc = win.document;
+  const before = { days: state.simulatedDays, speed: playback.getResumeSpeed(), camera: state.camera.position.clone() };
+  win.__solarSystemLearningTools.api.openCommandPalette("halley");
+  doc.querySelector(".learning-tools-result").click();
+  const comet = state.flightPath.craft, tails = state.scene.getObjectByName("CometTails");
+  await waitFor(() => state.simulationSpeed > 50, "the ride skims the quiet years far from the Sun");
+  assert(!tails.visible && !state.followTarget, "the comet starts bare, with its whole path in view");
+
+  const shown = (name) => state.planets.find((planet) => planet.userData.name === name).visible;
+  await waitFor(() => !shown("Mercury") && !shown("Earth"), "planets that lap several times a second are hidden");
+  assert(shown("Jupiter") && shown("Neptune"), "planets slow enough to follow stay in view");
+  const spots = new Map();
+  let jumps = 0;
+  for (let frame = 0; frame < 60; frame++) {
+    await new Promise((resolve) => win.requestAnimationFrame(resolve));
+    for (const label of doc.querySelectorAll(".planet-label")) {
+      if (label.style.display === "none") { spots.delete(label); continue; }
+      const { left, top } = label.getBoundingClientRect(), last = spots.get(label);
+      if (last && Math.hypot(left - last.left, top - last.top) > 30) jumps++;
+      spots.set(label, { left, top });
+    }
+  }
+  assert(jumps < 15, `labels hold still while the years fly by (${jumps} jumps in 60 frames)`);
+  playback.applySimulationSpeed(0);
+  await waitFor(() => state.planets.every((planet) => planet.visible), "pausing brings every planet back");
+  doc.getElementById("togglePlaybackBtn").click();
+
+  const slider = doc.getElementById("flightProgress");
+  // Just outside 5 AU, so the ride itself brings the comet in.
+  while (parseFloat(doc.getElementById("flightDistance").textContent) > 5.4) {
+    slider.value = String(slider.valueAsNumber + 0.5);
+    slider.dispatchEvent(new win.Event("input", { bubbles: true }));
+  }
+  await waitFor(() => state.followTarget === comet, "the camera joins the comet as its ice starts to boil");
+  await waitFor(() => tails.visible, "its tails appear on the way in");
+
+  const stops = [...doc.querySelectorAll("#flightStops button")];
+  stops.find((button) => button.textContent === "Skims Venus").click();
+  const venus = state.planets.find((planet) => planet.userData.name === "Venus");
+  const miss = comet.position.distanceTo(venus.position) / 100;
+  assert(Math.abs(miss - 0.055) < 0.005, `the comet passes Venus at JPL's distance (${miss.toFixed(4)} AU)`);
+
+  stops.find((button) => button.textContent === "Rounds the Sun").click();
+  await waitFor(() => !state.frameRequested, "the camera frames the comet beside the Sun");
+  // The gas tail is placed on the GPU. It must point away from the Sun, and only that way.
+  const outward = comet.position.clone().normalize();
+  const beside = [1, -1].map((way) => comet.position.clone().addScaledVector(outward, way * 22));
+  const gas = tails.getObjectByName("CometGas"), dust = tails.getObjectByName("CometDust");
+  dust.visible = false;
+  const look = async (visible) => {
+    gas.visible = visible;
+    let blue;
+    const { render } = state.renderer;
+    state.renderer.render = function (scene, camera) {
+      render.call(state.renderer, scene, camera);
+      if (scene !== state.scene) return;
+      const { domElement: canvas } = state.renderer;
+      blue = beside.map((spot) => {
+        const at = spot.clone().project(camera), size = 41;
+        const copy = doc.createElement("canvas").getContext("2d");
+        copy.drawImage(canvas, Math.round((at.x + 1) / 2 * canvas.width) - 20, Math.round((1 - at.y) / 2 * canvas.height) - 20, size, size, 0, 0, size, size);
+        return Math.max(...copy.getImageData(0, 0, size, size).data.filter((_, i) => i % 4 === 2));
+      });
+    };
+    try { await nextDraw(() => state.controls.dispatchEvent({ type: "change" })); }
+    finally { state.renderer.render = render; }
+    return blue;
+  };
+  const without = await look(false), withGas = await look(true);
+  const [away, toward] = withGas.map((value, i) => value - without[i]);
+  assert(away > 40 && toward < 10, `the gas tail points away from the Sun (${away} brighter there, ${toward} on the sunward side)`);
+
+  doc.getElementById("flightClose").click();
+  assert(!state.scene.getObjectByName("CometTails") && Math.abs(state.simulatedDays - before.days) < 1e-6 &&
+    playback.getResumeSpeed() === before.speed && state.camera.position.distanceTo(before.camera) < 1e-3,
+    "closing the ride returns to the earlier date, speed and view");
+}

@@ -304,7 +304,7 @@ export function setupExplorer(epochJD, flightView, beltGraph) {
     if (flight) {
       const index = sample.valueAsNumber;
       // From the last sample there is nothing left to fly, so start over.
-      return flightView.open(picker.value, { jd: flight.points[index === flight.points.length - 1 ? 0 : index][0] });
+      return flightView.open(picker.value, { jd: index % (flight.points.length - 1) ? flight.points[index][0] : undefined });
     }
     flightView.close({ restore: false });
     visitEvent(picker.value, epochJD);

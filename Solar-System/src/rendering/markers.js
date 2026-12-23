@@ -46,7 +46,7 @@ export function createPlanetMarkers(scene, planets) {
       const { x, y, z } = planet.position;
       positions.setXYZ(i, x, y, z);
       const radiusPx = planet.userData.displayRadius / camera.position.distanceTo(planet.position) * pixelsPerUnit;
-      colors.setW(i, 1 - THREE.MathUtils.smoothstep(radiusPx, 1.5, SIZE_PX / 2));
+      colors.setW(i, (planet.userData.presence ?? 1) * (1 - THREE.MathUtils.smoothstep(radiusPx, 1.5, SIZE_PX / 2)));
     });
     positions.needsUpdate = colors.needsUpdate = true;
   };

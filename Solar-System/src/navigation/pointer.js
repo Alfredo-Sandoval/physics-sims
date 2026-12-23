@@ -60,7 +60,9 @@ export function setupPointerEvents(scene, camera, renderer, selectable) {
 
     raycaster.far = camera.far;
     raycaster.setFromCamera(pointer, camera);
-    const hits = raycaster.intersectObjects(selectableObjectsRef, true);
+    // A planet circling too fast to see is hidden, so it can't be clicked either.
+    const selectable = selectableObjectsRef.filter((body) => body.visible && body.parent?.visible !== false);
+    const hits = raycaster.intersectObjects(selectable, true);
 
     let tgt = null;
     for (const hit of hits) {
@@ -92,7 +94,7 @@ export function setupPointerEvents(scene, camera, renderer, selectable) {
     if (!tgt) {
       let closest = Infinity;
       const tolerance = e.pointerType === "touch" ? 18 : 10;
-      for (const body of selectableObjectsRef) {
+      for (const body of selectable) {
         const mesh = body.userData.planetMesh ?? body;
         if (!mesh.isMesh || !mesh.visible) continue;
         mesh.getWorldPosition(worldCenter);
@@ -104,7 +106,7 @@ export function setupPointerEvents(scene, camera, renderer, selectable) {
         if (distance > tolerance || distance >= closest) continue;
         // Reject a candidate hidden behind another body by raycasting its center.
         raycaster.setFromCamera({ x: projected.x, y: projected.y }, camera);
-        const blockers = raycaster.intersectObjects(selectableObjectsRef, true);
+        const blockers = raycaster.intersectObjects(selectable, true);
         const visibleHit = blockers.find((hit) => hit.object.isMesh);
         let owner = visibleHit?.object;
         while (owner && owner !== body && owner !== mesh) owner = owner.parent;

@@ -14,6 +14,8 @@ const FOLLOW_DISTANCE = 130;
 // A comet spends decades far out and weeks near the Sun, so its ride keeps its own pace:
 // this many days per second at 1 AU, and more in proportion to the length of a year there.
 const COMET_PACE = 7;
+const COMET_TOP_PACE = 730; // two years a second, where Jupiter still takes six seconds per lap
+const COMET_START_AU = 33; // just beyond Neptune, skipping the slow years farther out
 const COMET_JOIN_AU = 5; // the camera swoops in as the ice starts to boil
 const byId = (id) => document.getElementById(id);
 const julianDay = (date) => Date.parse(date + "T12:00:00Z") / 86400000 + 2440587.5;
@@ -68,14 +70,14 @@ export function setupFlightView({ epochJD, modes }) {
   }
 
   function ride(distance) {
-    const speed = getState().simulationSpeed;
-    if (!isPausedSpeed(speed) && active.pace) {
+    if (active.pace) {
+      const speed = Math.abs(getState().simulationSpeed || getResumeSpeed());
       // Any other speed was chosen on the speed control, which then stays in charge.
       const expected = [active.pace, Math.min(MAX_SIMULATION_SPEED, active.pace)];
-      if (!expected.some((value) => Math.abs(Math.abs(speed) - value) < 1e-9)) active.pace = null;
+      if (!expected.some((value) => Math.abs(speed - value) < 1e-9)) active.pace = null;
       else {
-        active.pace = COMET_PACE * distance ** 1.5 / DAYS_PER_SIM_SECOND_AT_1X;
-        pacePlayback(Math.sign(speed) * active.pace);
+        active.pace = Math.min(COMET_TOP_PACE, COMET_PACE * distance ** 1.5) / DAYS_PER_SIM_SECOND_AT_1X;
+        pacePlayback(active.pace);
       }
     }
     if (active.joinAt && distance < active.joinAt) { active.joinAt = null; followCraft(); }
@@ -109,7 +111,7 @@ export function setupFlightView({ epochJD, modes }) {
     byId("flight-title").textContent = name;
     byId("flightInterval").textContent = active.comet ? "Speed" : `Speed (${samples[1][0] - samples[0][0]}-day average)`;
     byId("flightNote").textContent = active.comet
-      ? "JPL Horizons prediction for its next visit. Tail lengths share the orbits’ AU scale and their shapes are simulated. The head is enlarged, and brightness is illustrative."
+      ? "JPL Horizons prediction for its next visit. Tail lengths share the orbits’ AU scale and their shapes are simulated. The head is enlarged, and brightness is illustrative. Planets and asteroids circling too fast to see are hidden until time slows."
       : "JPL Horizons positions joined by straight lines. Distances share the orbits’ AU scale; planets are enlarged.";
     progress.step = active.comet ? "any" : "1";
     progress.min = String(toProgress(first));
@@ -129,7 +131,8 @@ export function setupFlightView({ epochJD, modes }) {
     }));
     card.hidden = false;
     if (getState().selectedObject) deselectObject();
-    seek(jd ?? first);
+    const [start] = active.comet ? samples.find(([, x, y, z]) => Math.hypot(x, y, z) < COMET_START_AU) : samples[0];
+    seek(jd ?? start);
     showWholePath();
     applySimulationSpeed(MAX_SIMULATION_SPEED);
     if (active.comet) {

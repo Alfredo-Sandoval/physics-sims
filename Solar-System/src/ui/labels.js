@@ -8,6 +8,8 @@ const labelSizes = new Map();
 let labelViewportKey = "";
 const planetLabels = new Map(); // Object3D → HTML label element
 const planetLabelLines = new Map(); // Object3D → SVG line element
+const labelSpots = new Map(); // Object3D → { spot, since }, the place around the body it last took
+const SETTLE_MS = 1000;
 const SVG_NS = "http://www.w3.org/2000/svg";
 let planetLabelsVisible = true;
 let moonLabelsVisible = false;
@@ -162,6 +164,7 @@ export function removeLabel(body) {
   planetLabelLines.get(body)?.remove();
   labelSizes.delete(planetLabels.get(body));
   planetLabels.delete(body);
+  labelSpots.delete(body);
   planetLabelLines.delete(body);
 }
 
@@ -295,6 +298,7 @@ export function updatePlanetLabels(camera, celestialBodies) {
   if (!planetLabelsVisible && !moonLabelsVisible) return;
   for (const body of celestialBodies) {
     if (body.userData?.type !== "planet" && body.userData?.type !== "star") continue;
+    if (!body.visible) { occluderBounds.delete(body); continue; }
     let bound = occluderBounds.get(body);
     if (!bound) {
       bound = { position: new THREE.Vector3(), radius: 0 };
@@ -320,7 +324,8 @@ export function updatePlanetLabels(camera, celestialBodies) {
 
     const isMoon = body.userData?.type === "moon";
     // The card already names a comet being followed, and a label would cover its tail.
-    const visible = body.visible && !(body.userData.type === "comet" && body === getFollowTarget()) && (isMoon ? moonLabelsVisible : planetLabelsVisible);
+    const present = body.visible && body.parent?.visible !== false && (body.userData.presence ?? 1) > 0.5;
+    const visible = present && !(body.userData.type === "comet" && body === getFollowTarget()) && (isMoon ? moonLabelsVisible : planetLabelsVisible);
     if (!visible) {
       label.style.display = "none";
       hideLabelConnector(body);
@@ -370,15 +375,21 @@ export function updatePlanetLabels(camera, celestialBodies) {
   for (const { body, label, size, disk, screenRadius } of pending) {
     const { x, y } = disk;
     const open = labelCandidates(x, y, size, Math.max(18, screenRadius + 12))
-      .map(([left, top]) => ({ left, top, right: left + size.width, bottom: top + size.height }))
+      .map(([left, top], spot) => ({ spot, left, top, right: left + size.width, bottom: top + size.height }))
       .filter((box) => box.left >= 8 && box.top >= 8 && box.right <= width - 8 && box.bottom <= height - 8 &&
         !placedLabels.some((other) => overlaps(box, other)));
     // In front of a large neighbour, settle for keeping clear of its middle. The
     // selected body and small ones stay fully uncovered.
-    const placement = open.find((box) => !disks.some((other) => coversDisk(box, other))) ??
+    const clear = (box) => !disks.some((other) => coversDisk(box, other));
+    // Stay put while the last spot is still clear. Taking the best one every frame makes
+    // the label hop back and forth as other bodies pass.
+    const last = labelSpots.get(body), now = performance.now();
+    const settled = last && now - last.since < SETTLE_MS && open.find((box) => box.spot === last.spot && clear(box));
+    const placement = settled || open.find(clear) ||
       open.find((box) => !disks.some((other) =>
         coversDisk(box, other, other === disk || other.body === getSelectedObject() ? Infinity : 14)));
     if (!placement) { label.style.display = "none"; hideLabelConnector(body); continue; }
+    if (last?.spot !== placement.spot) labelSpots.set(body, { spot: placement.spot, since: now });
     placedLabels.push(placement);
     label.style.translate = `${placement.left.toFixed(1)}px ${placement.top.toFixed(1)}px`;
     label.style.display = "block";
@@ -403,6 +414,7 @@ export function cleanupLabels() {
   });
   planetLabels.clear();
   labelSizes.clear();
+  labelSpots.clear();
   occluderBounds.clear();
 
   // Clear planet label lines

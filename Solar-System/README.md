@@ -44,6 +44,9 @@ Open <http://localhost:8888/Solar-System/>. The dependencies are bundled.
   separate scale.
 - **Spacecraft in 3D** — fly the recorded Voyager 2, Cassini and New Horizons
   paths among the moving planets, follow the craft, or jump to a flyby
+- **Halley's Comet** — ride its next visit from beyond Neptune, past the Sun on
+  28 July 2061 and within 0.055 AU of Venus three weeks later. Its two tails are
+  simulated from the path. Search for it, or choose it in Explore
 - **Distant planets stay visible** — a dot of constant screen size takes over
   when a planet covers less than about three pixels
 - **Focus mode** — dim the rest of the scene to highlight a selected body
@@ -136,6 +139,18 @@ segment. Orbits and paths share one AU scale, but planets are enlarged, so
 flybys pass inside their drawn surfaces and the craft is drawn on top. Apollo 11 has a separate schematic
 Earth-to-Moon path with a progress slider and no measured positions.
 
+**Halley's Comet** rides JPL's predicted path from one far point of its orbit
+(2023) to the next (2097). Playback speeds up in the empty outer Solar System and
+slows near the Sun; moving the speed control takes over. Planets that would lap in
+under about two seconds, and asteroids in under about four, are hidden until time
+slows, and their orbit lines stay. The dust tail follows
+24,000 grains, each released at the comet's position up to 110 days earlier and
+pushed back by sunlight according to its size. The gas tail blows outward at
+400 km/s. Both fade with the ice's sublimation rate, using the constants JPL lists
+for Halley. Tail lengths share the orbits' AU scale; the head is enlarged, and
+brightness, colors and the gas tail's 0.75 AU length are illustrative. Run
+`scripts/build_comet.py` to fetch the path again.
+
 The three sampled paths in `data/flights.js` come from the
 [JPL Horizons API](https://ssd-api.jpl.nasa.gov/doc/horizons.html).
 Each row contains Julian day (TDB) and geometric x, y, z in J2000 ecliptic AU,
@@ -185,6 +200,7 @@ Solar-System/
 ├── data/solar-system.json  # planet and moon catalog
 ├── data/asteroids.bin      # main-belt orbits, sizes and albedos
 ├── data/named-asteroids.js # facts for the four largest asteroids
+├── data/comets.js          # Halley's path from JPL Horizons
 ├── textures/               # body texture assets (originals)
 │   ├── 1024/               # generated 1024 px WebP copies loaded by default
 │   ├── 4096/               # generated close-up copies of larger originals

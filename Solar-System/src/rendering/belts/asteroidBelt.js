@@ -8,6 +8,7 @@ import { getSpinFrameQuaternion } from "../../simulation/frames.js";
 import { stackAsteroids } from "../../simulation/beltGaps.js";
 import { angleAtDays } from "../../simulation/positions.js";
 import { namedAsteroids } from "../../../data/named-asteroids.js";
+import { ASTEROID_LAP } from "../fastOrbits.js";
 import { createDotTexture } from "../markers.js";
 
 // Asteroids are far too small to see at any true scale, so each is a dot of constant
@@ -44,7 +45,7 @@ function createDots(asteroids) {
   attribute("stack", 2, ({ a }, i) => [a, places[i]]);
   attribute("color", 4, (asteroid) => [...(isStony(asteroid) ? stony : dark).toArray(), 1]);
 
-  const days = { value: 0 };
+  const days = { value: 0 }, rate = { value: 0 }; // rate: days per second
   // The belt graph: how far the dots have flown (0 to 1), and where it sits on screen.
   const graphAmount = { value: 0 }, graphFrame = { value: new THREE.Vector4() }, graphDot = { value: 3 };
   const material = new THREE.PointsMaterial({
@@ -56,13 +57,13 @@ function createDots(asteroids) {
     }),
   });
   material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, { days, graphAmount, graphFrame, graphDot });
+    Object.assign(shader.uniforms, { days, rate, graphAmount, graphFrame, graphDot });
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", `#include <common>
         attribute vec3 minor, orbit;
         attribute float dotSize, rock;
         attribute vec2 stack; // average distance in AU, place in its bar
-        uniform float days, graphAmount, graphDot;
+        uniform float days, rate, graphAmount, graphDot;
         uniform vec4 graphFrame;`)
       .replace("#include <begin_vertex>", `
         vec2 graphAt = graphFrame.xz + graphFrame.yw * stack;
@@ -79,6 +80,7 @@ function createDots(asteroids) {
         float orbitAlpha = 1.0 - smoothstep(1.7, 3.5, rock * pixelsPerUnit);
         // Farther out the same dots crowd into fewer pixels; dim them before they merge.
         orbitAlpha *= clamp(1.4 * pixelsPerUnit, 0.2, 1.0);
+        orbitAlpha *= smoothstep(${ASTEROID_LAP.map((seconds) => seconds.toFixed(1)).join(", ")}, PI2 / max(orbit.y * rate, 1e-6));
         vColor.a *= mix(orbitAlpha, 1.7, flown);
         if (flown > 0.0) {
           // The graph faces the camera, as far away as the Sun is.
@@ -119,7 +121,7 @@ function createDots(asteroids) {
       graphDot.value = dotPx;
     },
   };
-  return { dots, days, backdrop, graph };
+  return { dots, days, rate, backdrop, graph };
 }
 
 // An icosphere with broad lumps and bowl-shaped craters. Faces share their corners, which
@@ -186,12 +188,12 @@ function createRocks(asteroids, color, roughness, random) {
     },
     place: (day) => place(day),
     // Each rock is 1,280 triangles, and at most distances nearly all are under a pixel.
-    show(camera, pixelsPerUnit) {
+    show(camera, pixelsPerUnit, daysPerSecond) {
       let count = 0;
       radii.forEach((radius, i) => {
         all.getMatrixAt(i, matrix);
         const distance = position.setFromMatrixPosition(matrix).distanceTo(camera.position);
-        if (radius * pixelsPerUnit < ROCK_MIN_PX * distance) return;
+        if (asteroids[i].T < ASTEROID_LAP[1] * daysPerSecond || radius * pixelsPerUnit < ROCK_MIN_PX * distance) return;
         mesh.setMatrixAt(count, matrix);
         all.getColorAt(i, tint);
         mesh.setColorAt(count++, tint);
@@ -243,7 +245,7 @@ function createNamedAsteroid({ name, axesKm, rotationHours, pole, composition, d
       mesh.quaternion.setFromAxisAngle(SPIN_AXIS, angleAtDays(day, spinPeriod, 1)).premultiply(spinFrameQuaternion);
     },
     show(camera, pixelsPerUnit) {
-      const visible = mesh.scale.x * pixelsPerUnit >= ROCK_MIN_PX * mesh.position.distanceTo(camera.position);
+      const visible = mesh.userData.presence > 0.5 && mesh.scale.x * pixelsPerUnit >= ROCK_MIN_PX * mesh.position.distanceTo(camera.position);
       geometry.setDrawRange(0, visible ? Infinity : 0); // its dot stands in until then
     },
   };
@@ -255,7 +257,7 @@ export function createAsteroidBelt(scene, asteroids) {
   const belt = new THREE.Group();
   belt.name = "AsteroidBelt";
 
-  const { dots, days, backdrop, graph } = createDots(asteroids);
+  const { dots, days, rate, backdrop, graph } = createDots(asteroids);
   const large = asteroids.slice(0, ROCK_COUNT);
   const named = namedAsteroids.map((details, i) => createNamedAsteroid(details, asteroids[i], random));
   const irregular = large.slice(named.length);
@@ -294,8 +296,10 @@ export function createAsteroidBelt(scene, asteroids) {
     },
     show(camera, viewportHeight) {
       const pixelsPerUnit = viewportHeight / (2 * Math.tan(camera.fov * Math.PI / 360));
-      for (const rock of [...rocks, ...named]) rock.show(camera, pixelsPerUnit);
+      for (const rock of [...rocks, ...named]) rock.show(camera, pixelsPerUnit, rate.value);
     },
+    /** Days per second, which hides the dots and rocks that circle too fast to see. */
+    setRate(daysPerSecond) { rate.value = daysPerSecond; },
   });
   belt.userData.setRelativeSizes(false);
   return belt;

@@ -4,6 +4,7 @@ import * as SceneSetup from "../rendering/scene.js";
 import * as UI from "../ui/index.js";
 import { CameraFollowController } from "../navigation/cameraFollow.js";
 import { createDetailController } from "../rendering/detail.js";
+import { createFastOrbitFade } from "../rendering/fastOrbits.js";
 import { createPlanetMarkers } from "../rendering/markers.js";
 import { createSunView } from "../rendering/sun.js";
 import { advanceMoonClocks, resetMoonClocks, updatePositions, updateRotations } from "../simulation/bodyUpdates.js";
@@ -38,6 +39,7 @@ export function startAnimationLoop({ scene, camera, renderer, controls, clock, p
   const starfield = scene.getObjectByName("starfield");
   const cameraFollow = new CameraFollowController();
   const detail = createDetailController(celestialBodies, renderer);
+  const fadeFastOrbits = createFastOrbitFade(planets);
   const updateMarkers = createPlanetMarkers(scene, planets);
   const updateSun = createSunView(celestialBodies.find((body) => body.userData.type === "star"), celestialBodies);
   const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
@@ -84,6 +86,7 @@ export function startAnimationLoop({ scene, camera, renderer, controls, clock, p
     SceneSetup.updateBounceLight(camera, getState().selectedObject);
     const sharpening = detail.update(camera);
     const sunChanging = updateSun(camera, getState().selectedObject);
+    fadeFastOrbits(delta, belt);
     updateMarkers(camera, renderer.domElement.clientHeight);
     if (belt) showAsteroidRocks(belt, camera, renderer.domElement.clientHeight);
     UI.updateOutlines();

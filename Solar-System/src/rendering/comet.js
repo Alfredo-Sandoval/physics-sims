@@ -4,7 +4,7 @@ import { createRandom } from "../core/random.js";
 import { flightStateAt } from "../simulation/flightPosition.js";
 import { createDotTexture } from "./markers.js";
 
-const DUST_GRAINS = 15000, GAS_PUFFS = 7000;
+const DUST_GRAINS = 24000, GAS_PUFFS = 7000;
 const DUST_DAYS = 110; // dust older than this has faded out
 const TRACK_POINTS = 25; // where the comet was over those days
 const GAS_TAIL_AU = 0.75; // at full strength
@@ -35,7 +35,7 @@ const SHARED = `
     gl_PointSize = clamp(real, 2.0, 160.0);
     tint = vec4(color, alpha * clamp(real / gl_PointSize, 0.15, 1.0));
     // Skip those too faint to show: they cost as much to draw as bright ones.
-    gl_Position = tint.a < 0.004 ? vec4(2.0, 2.0, 2.0, 1.0) : projectionMatrix * seen;
+    gl_Position = tint.a < 0.002 ? vec4(2.0, 2.0, 2.0, 1.0) : projectionMatrix * seen;
   }`;
 const SOFT_SPRITE = `
   varying vec4 tint;
@@ -67,9 +67,9 @@ const DUST = `${SHARED}
     for (int k = 0; k < 16; k++) { v += 0.5 * dt * g; p += dt * v; g = fall(p); v += 0.5 * dt * g; }
     float grain = step(0.88, seed); // a few sharp ones give the haze some texture
     // Fresh grains crowd together at the head, so each one there counts for less.
-    float fade = (1.0 - age) * (1.0 - age) * pow(released, 0.6) * (0.05 + 0.95 * smoothstep(0.0, 0.5, age));
-    place(p - track[0], mix(1.0 + 11.0 * age, 0.13, grain), fade * mix(0.13, 0.7, grain),
-      mix(vec3(1.0, 0.95, 0.86), vec3(1.0, 0.84, 0.66), age));
+    float fade = (1.0 - age) * (1.0 - age) * pow(released, 0.5) * mix(0.4, 1.0, strength) * (0.01 + pow(smoothstep(0.0, 0.8, age), 1.3));
+    place(p - track[0], mix(1.0 + 14.0 * age, 0.13, grain), fade * mix(0.072, 0.9, grain),
+      mix(vec3(1.0, 0.96, 0.89), vec3(1.0, 0.89, 0.77), age));
   }`;
 
 // Gas is swept straight out by the solar wind, about 400 km/s. Its rays ripple as the wind

@@ -7,6 +7,7 @@ import { resonanceAU, stackAsteroids } from "../src/simulation/beltGaps.js";
 import { eccentricAnomaly, normalizeAngle } from "../src/simulation/kepler.js";
 import { flightStateAt } from "../src/simulation/flightPosition.js";
 import { flights, encounters } from "../data/flights.js";
+import { comets } from "../data/comets.js";
 
 const planets = JSON.parse(await readFile(new URL("../data/solar-system.json", import.meta.url), "utf8"));
 let checks = 0;
@@ -95,4 +96,17 @@ for (const [name, stops] of Object.entries(encounters)) {
   assert(flightStateAt(points, first[0] - 100).x === first[1] && flightStateAt(points, points.at(-1)[0] + 100).x === points.at(-1)[1],
     `${name} holds its first and last recorded positions outside the record`);
 }
+
+// Horizons positions on dates between the comet's rows, where the app draws a curve.
+const halley = comets["Halley's Comet"].points;
+for (const [jd, x, y, z] of [
+  [2469807.5, -9.50432705, 20.28779024, -5.96421605],
+  [2474057.5, -0.28400069, -0.71901056, 0.03960987],
+]) {
+  assert(halley.every((row) => row[0] !== jd), `JD ${jd} is between rows`);
+  const miss = separation(flightStateAt(halley, jd), { x, y, z });
+  assert(miss < 2e-5, `Halley's Comet is at its Horizons position at JD ${jd} (${miss.toExponential(1)} AU off)`);
+}
+const fastest = Math.max(...halley.map(([jd]) => flightStateAt(halley, jd).speedKms));
+assert(Math.abs(fastest - 54.2) < 0.3, `Halley's Comet rounds the Sun at ${fastest.toFixed(1)} km/s`);
 console.log(`Ephemeris contracts passed (${checks} checks across ${planets.length} planets)`);

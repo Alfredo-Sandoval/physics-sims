@@ -65,13 +65,6 @@ export function applySimulationSpeed(speed) {
   syncPlaybackUi(normalized);
 }
 
-/** Lets a guided ride skim quiet years faster than the speed control goes. */
-export function pacePlayback(speed) {
-  lastActiveSimulationSpeed = clampSimulationSpeed(speed);
-  setSimulationSpeed(speed);
-  syncPlaybackUi(speed);
-}
-
 // Set the rate's size but keep its direction; a paused simulation stays paused.
 function setSpeedSize(size) {
   const next = Math.sign(getResumeSpeed()) *
@@ -80,6 +73,15 @@ function setSpeedSize(size) {
   lastActiveSimulationSpeed = next;
   syncPlaybackUi(0);
   emit("render");
+}
+
+/** Lets a guided ride skim quiet years faster than the speed control goes. */
+export function pacePlayback(size) {
+  if (isPausedSpeed(getSimulationSpeed())) return setSpeedSize(size);
+  const speed = Math.sign(getResumeSpeed()) * size;
+  lastActiveSimulationSpeed = clampSimulationSpeed(speed);
+  setSimulationSpeed(speed);
+  syncPlaybackUi(speed);
 }
 
 export function scaleSimulationSpeed(factor) {
