@@ -4,6 +4,7 @@ import { vertexShader, fragmentShader, displayFragmentShader, bloomDownsampleSha
 import { installTools } from "../shared/tools.mjs";
 import { range, flag } from "../shared/view.mjs";
 import { showRay } from "./kerr.mjs";
+import { createResolutionScaler } from "./resolution.mjs";
 
 const prefersReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 // Reference parameters for the cinematic view follow the geometry published
@@ -15,6 +16,10 @@ const FILM_LOOK = {
     cameraDistance: 37.05,
     cameraAngle: 86.56,
     cameraPhi: 0.0,
+    cameraRoll: 0,
+    // Where the hole sits, as a fraction of the frame right and up of center.
+    frameX: 0,
+    frameY: 0,
     diskInner: 2.2,
     diskOuter: 13.5,
     spin: 0.6,
@@ -26,6 +31,14 @@ const FILM_LOOK = {
     compareViews: false,
     flight: "free",
 };
+// Tilted, off-center compositions in the manner of the film. Each keeps the
+// reference disk and changes only the camera.
+const SHOTS = {
+    tilted: { cameraDistance: 20, cameraAngle: 84, cameraRoll: 24, frameX: 0.24, frameY: 0.08, fieldOfView: 24, flight: "drift" },
+    skim: { cameraDistance: 12, cameraAngle: 86, cameraRoll: -7, frameX: -0.14, frameY: 0.14, fieldOfView: 46, flight: "drift" },
+    ring: { cameraDistance: 30, cameraRoll: 10, frameX: -0.2, frameY: -0.1, fieldOfView: 12, flight: "drift" },
+};
+const DRIFT = { periodSeconds: 48, orbitDegreesPerSecond: 1.5, tiltDegrees: 0.8, zoom: 0.06, rollDegrees: 2.5 };
 const DEFAULTS = {
     ...FILM_LOOK,
     animationEnabled: !prefersReducedMotion.matches,
@@ -35,6 +48,8 @@ const LIMITS = {
     cameraDistanceMax: 250.0,
     cameraAngleMin: 3.0,
     cameraAngleMax: 177.0,
+    cameraRollMax: 90,
+    frameMax: 0.6,
     diskInnerMin: 0.6,
     diskInnerMax: 6.0,
     diskOuterMin: 6.0,
@@ -48,12 +63,6 @@ const RENDER = {
     maxSamples: 24,
     // How long after the last input the view counts as settled.
     settleMs: 180,
-    minMotionScale: 0.35,
-    // Frame times that make the motion resolution step down or back up.
-    slowFrameMs: 26,
-    fastFrameMs: 18,
-    hitchFrameMs: 60,
-    scaleAdjustMs: 450,
     // While the disk animates, each new jittered frame is blended into the
     // last ones with at least this weight: anti-aliasing plus a little motion
     // blur along the orbit.
@@ -76,6 +85,7 @@ const ui = {
         distance: document.getElementById("distance"),
         angle: document.getElementById("angle"),
         phi: document.getElementById("phi"),
+        roll: document.getElementById("roll"),
         rin: document.getElementById("rin"),
         rout: document.getElementById("rout"),
         spin: document.getElementById("spin"),
@@ -88,6 +98,7 @@ const ui = {
         distance: document.getElementById("distVal"),
         angle: document.getElementById("angleVal"),
         phi: document.getElementById("phiVal"),
+        roll: document.getElementById("rollVal"),
         rin: document.getElementById("rinVal"),
         rout: document.getElementById("routVal"),
         spin: document.getElementById("spinVal"),
@@ -98,6 +109,7 @@ const ui = {
     },
     readout: document.getElementById("readout"),
     viewPresets: Array.from(document.querySelectorAll("[data-incl]")),
+    shots: Array.from(document.querySelectorAll("[data-shot]")),
     hudToggle: document.getElementById("hudToggle"),
     hudClose: document.getElementById("hudClose"),
     toggleMotion: document.getElementById("toggleMotion"),
@@ -122,10 +134,9 @@ let bloomMaterial;
 let currentTarget = 0;
 let sampleCount = 0;
 let maxSamples = RENDER.maxSamples;
-let motionScale = 0.75;
+let motionScale;
+const nextMotionScale = createResolutionScaler();
 let activeScale = 0;
-let frameTimeAverage = 0;
-let lastScaleAdjust = 0;
 let lastInteraction = 0;
 let frameHandle = 0;
 let lastFrameTime = 0;
@@ -215,6 +226,8 @@ function syncAngleControl() {
 function syncOrbitControl() {
     ui.ranges.phi.value = String(state.cameraPhi);
     ui.values.phi.textContent = formatOrbitOffset(state.cameraPhi);
+    ui.ranges.roll.value = String(state.cameraRoll);
+    ui.values.roll.textContent = formatOrbitOffset(state.cameraRoll);
 }
 
 function syncDiskControls() {
@@ -338,14 +351,21 @@ function updateDisplaySize() {
     displayMaterial.uniforms.resolution.value.copy(drawSize);
 }
 
+function syncCameraUniforms() {
+    const uniforms = traceMaterial.uniforms;
+    uniforms.cameraDistance.value = state.cameraDistance;
+    uniforms.cameraAngle.value = state.cameraAngle;
+    uniforms.cameraPhi.value = state.cameraPhi;
+    uniforms.cameraRoll.value = state.cameraRoll;
+    uniforms.framing.value.set(state.frameX, state.frameY);
+}
+
 function updateUniforms() {
     const uniforms = traceMaterial.uniforms;
     document.getElementById("probe").hidden = true;
     uniforms.compareViews.value = state.compareViews;
     syncAngleControl();
-    uniforms.cameraDistance.value = state.cameraDistance;
-    uniforms.cameraAngle.value = state.cameraAngle;
-    uniforms.cameraPhi.value = state.cameraPhi;
+    syncCameraUniforms();
     uniforms.diskInner.value = state.diskInner;
     uniforms.diskOuter.value = state.diskOuter;
     uniforms.spin.value = state.spin;
@@ -371,14 +391,28 @@ function invalidate() {
 function rotateBy(deltaX, deltaY) {
     const width = Math.max(window.innerWidth, 1);
     const height = Math.max(window.innerHeight, 1);
-    state.cameraPhi = wrapDegrees(state.cameraPhi - (deltaX / width) * 180.0);
+    // Follow the pointer in the tilted camera's own axes.
+    const roll = THREE.MathUtils.degToRad(state.cameraRoll);
+    const across = deltaX * Math.cos(roll) - deltaY * Math.sin(roll);
+    const down = deltaY * Math.cos(roll) + deltaX * Math.sin(roll);
+    state.cameraPhi = wrapDegrees(state.cameraPhi - (across / width) * 180.0);
     state.cameraAngle = clamp(
-        state.cameraAngle - (deltaY / height) * 90.0,
+        state.cameraAngle - (down / height) * 90.0,
         LIMITS.cameraAngleMin,
         LIMITS.cameraAngleMax,
     );
     syncAngleControl();
     syncOrbitControl();
+    updateUniforms();
+}
+
+// Slides the hole across the frame without moving the camera.
+function reframeBy(deltaX, deltaY) {
+    const width = window.innerWidth / (state.compareViews ? 2 : 1);
+    const aspect = traceMaterial.uniforms.frameAspect.value;
+    const height = aspect ? Math.min(window.innerHeight, window.innerWidth / aspect) : window.innerHeight;
+    state.frameX = clamp(state.frameX + deltaX / width, -LIMITS.frameMax, LIMITS.frameMax);
+    state.frameY = clamp(state.frameY - deltaY / height, -LIMITS.frameMax, LIMITS.frameMax);
     updateUniforms();
 }
 
@@ -414,29 +448,15 @@ function halton(index, base) {
     return result;
 }
 
-// Steps the motion resolution toward a steady frame rate. Only frames that
-// follow directly on another frame are timed.
-function adaptMotionScale(frameMs, timestamp) {
-    if (frameMs <= 0) {
-        return;
-    }
-    // Capped so one hitch cannot lower the resolution but steady slow frames do.
-    const sample = Math.min(frameMs, RENDER.hitchFrameMs);
-    frameTimeAverage = frameTimeAverage === 0 ? sample : frameTimeAverage * 0.85 + sample * 0.15;
-    if (timestamp - lastScaleAdjust < RENDER.scaleAdjustMs) {
-        return;
-    }
-    let nextScale = motionScale;
-    if (frameTimeAverage > RENDER.slowFrameMs) {
-        nextScale = Math.max(RENDER.minMotionScale, motionScale * clamp(RENDER.slowFrameMs / frameTimeAverage, 0.5, 0.85));
-    } else if (frameTimeAverage < RENDER.fastFrameMs) {
-        nextScale = Math.min(1, motionScale * 1.1);
-    }
-    nextScale = Math.round(nextScale * 20) / 20;
-    if (nextScale !== motionScale) {
-        motionScale = nextScale;
-        lastScaleAdjust = timestamp;
-    }
+// A slow handheld sway: the camera circles the hole while its height, distance
+// and roll swing gently around the shot's framing.
+function driftCamera(dt) {
+    const pace = 2 * Math.PI / DRIFT.periodSeconds;
+    const swing = pace * Math.cos(pace * traceMaterial.uniforms.time.value) * dt;
+    state.cameraPhi = wrapDegrees(state.cameraPhi + DRIFT.orbitDegreesPerSecond * dt);
+    state.cameraAngle = clamp(state.cameraAngle + DRIFT.tiltDegrees * swing, LIMITS.cameraAngleMin, LIMITS.cameraAngleMax);
+    state.cameraDistance = clamp(state.cameraDistance * Math.exp(-DRIFT.zoom * swing), LIMITS.cameraDistanceMin, LIMITS.cameraDistanceMax);
+    state.cameraRoll = clamp(state.cameraRoll + DRIFT.rollDegrees * swing, -LIMITS.cameraRollMax, LIMITS.cameraRollMax);
 }
 
 function advanceCamera(dt) {
@@ -446,9 +466,11 @@ function advanceCamera(dt) {
         state.cameraDistance = Math.max(LIMITS.cameraDistanceMin,state.cameraDistance*Math.exp(-0.15*dt));
         if (state.cameraDistance === LIMITS.cameraDistanceMin) state.flight = "free";
     }
-    traceMaterial.uniforms.cameraDistance.value = state.cameraDistance;
-    traceMaterial.uniforms.cameraPhi.value = state.cameraPhi;
-    sampleCount = 0;
+    // Drift moves little between frames, so it keeps blending them to antialias.
+    if (state.flight === "drift") driftCamera(dt);
+    else sampleCount = 0;
+    syncCameraUniforms();
+    document.getElementById("probe").hidden = true;
     syncControls();
 }
 
@@ -470,7 +492,7 @@ function renderFrame(timestamp) {
 
     const moving = animating || performance.now() - lastInteraction < RENDER.settleMs;
     if (moving) {
-        adaptMotionScale(frameMs, timestamp);
+        motionScale = nextMotionScale(frameMs, timestamp);
     }
     activeScale = moving ? motionScale : 1;
     if (resizeTargets(activeScale)) {
@@ -538,8 +560,9 @@ function toggleMotion(forceState) {
     invalidate();
 }
 
-function resetView() {
-    Object.assign(state, FILM_LOOK);
+// Restores the reference view, or one of the shots built on it.
+function resetView(shot = {}) {
+    Object.assign(state, FILM_LOOK, shot);
     pinchDistance = null;
     activePointers.clear();
     renderer.domElement.style.cursor = "grab";
@@ -565,6 +588,9 @@ function bindControls() {
     });
     bindRange(ui.ranges.phi, (value) => {
         state.cameraPhi = wrapDegrees(value);
+    });
+    bindRange(ui.ranges.roll, (value) => {
+        state.cameraRoll = clamp(value, -LIMITS.cameraRollMax, LIMITS.cameraRollMax);
     });
     bindRange(ui.ranges.rin, (value) => {
         state.diskInner = value;
@@ -611,6 +637,10 @@ function bindControls() {
         toggleHud(false);
     });
 
+    ui.shots.forEach((button) => {
+        button.addEventListener("click", () => resetView(SHOTS[button.dataset.shot]));
+    });
+
     ui.viewPresets.forEach((button) => {
         button.addEventListener("click", () => {
             if (button.dataset.look === "film") {
@@ -631,10 +661,14 @@ function bindControls() {
 function setupTools() {
     const fields = {
         cameraDistance:range(5,250), cameraAngle:range(3,177), cameraPhi:range(-180,180),
+        cameraRoll:range(-LIMITS.cameraRollMax,LIMITS.cameraRollMax),
+        frameX:range(-LIMITS.frameMax,LIMITS.frameMax), frameY:range(-LIMITS.frameMax,LIMITS.frameMax),
         diskInner:range(0.6,6), diskOuter:range(6,25), spin:range(0,0.998), realism:range(0,1),
         diskTemperature:range(2500,12000), fieldOfView:range(10,90), glow:range(0,2), time:range(0,1e9),
-        cinema:flag, compareViews:flag, flight:value => ["free","orbit","approach"].includes(value),
+        cinema:flag, compareViews:flag, flight:value => ["free","drift","orbit","approach"].includes(value),
     };
+    // Links shared before shots existed were level and centered.
+    const defaults = { cameraRoll:0, frameX:0, frameY:0 };
     function snapshot() {
         const { animationEnabled, ...settings } = state;
         return { ...settings,time:traceMaterial.uniforms.time.value };
@@ -647,7 +681,7 @@ function setupTools() {
         syncControls();
         updateUniforms();
     }
-    installTools({ name:"gargantua", canvas:renderer.domElement, fields, snapshot, restore, redraw:scheduleRender });
+    installTools({ name:"gargantua", canvas:renderer.domElement, fields, defaults, snapshot, restore, redraw:scheduleRender });
 }
 
 function bindExperiments() {
@@ -768,7 +802,8 @@ function bindViewportInteractions() {
             }
 
             canvas.style.cursor = "grabbing";
-            rotateBy(nextPointer.x - previous.x, nextPointer.y - previous.y);
+            const move = event.shiftKey ? reframeBy : rotateBy;
+            move(nextPointer.x - previous.x, nextPointer.y - previous.y);
             return;
         }
 
@@ -840,6 +875,12 @@ function bindGlobalEvents() {
             resetView();
         }
 
+        const shot = { 1: {}, 2: SHOTS.tilted, 3: SHOTS.skim, 4: SHOTS.ring }[event.key];
+        if (shot) {
+            event.preventDefault();
+            resetView(shot);
+        }
+
         if (event.key === "c" || event.key === "C") {
             event.preventDefault();
             toggleCinema();
@@ -895,6 +936,8 @@ async function init() {
             cameraDistance: { value: state.cameraDistance },
             cameraAngle: { value: state.cameraAngle },
             cameraPhi: { value: state.cameraPhi },
+            cameraRoll: { value: state.cameraRoll },
+            framing: { value: new THREE.Vector2() },
             diskInner: { value: state.diskInner },
             diskOuter: { value: state.diskOuter },
             spin: { value: state.spin },

@@ -68,12 +68,19 @@ export function traceRay(view, x, y) {
     return { outcome, hits, path, horizon, residual };
 }
 
+/** Sky slope of a point measured right and up from the center of a w by h frame. */
+export function screenSlope(view, x, y, w, h) {
+    const scale = 2*Math.tan(view.fieldOfView*Math.PI/360)/Math.min(w,h);
+    const roll = view.cameraRoll*Math.PI/180, c = Math.cos(roll), s = Math.sin(roll);
+    const dx = (x-view.frameX*w)*scale, dy = (y-view.frameY*h)*scale;
+    return [c*dx+s*dy,c*dy-s*dx];
+}
+
 export function showRay(view, event, frameAspect) {
     const w = innerWidth/(view.compareViews ? 2 : 1);
     const h = frameAspect ? Math.min(innerHeight,innerWidth/frameAspect) : innerHeight;
-    const scale = 2*Math.tan(view.fieldOfView*Math.PI/360)/Math.min(w,h);
     if (Math.abs(event.clientY-innerHeight/2)>h/2) return;
-    const result = traceRay(view,(event.clientX%w-w/2)*scale,(innerHeight/2-event.clientY)*scale);
+    const result = traceRay(view,...screenSlope(view,event.clientX%w-w/2,innerHeight/2-event.clientY,w,h));
     const box = document.getElementById("probe");
     const angle = view.cameraPhi*Math.PI/180;
     const span = Math.max(7,Math.min(14,view.cameraDistance));

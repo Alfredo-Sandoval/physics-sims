@@ -58,7 +58,7 @@
             <div class="lab-actions">
                 <button id="compare" aria-pressed="false">Compare</button>
                 <button id="guide">Guide</button>
-                <select id="flight" aria-label="Camera path"><option value="free">Free view</option><option value="orbit">Orbit</option><option value="approach">Approach</option></select>
+                <select id="flight" aria-label="Camera path"><option value="free">Free view</option><option value="drift">Drift</option><option value="orbit">Orbit</option><option value="approach">Approach</option></select>
                 <button id="hudClose" type="button" aria-label="Hide controls">&#x2715;</button>
             </div>
             <div class="hud__row">
@@ -78,17 +78,12 @@
                         <input type="range" id="phi" min="-180" max="180" value="0" step="1">
                         <span id="phiVal" class="value">0°</span>
                     </div>
+                    <div class="ctrl">
+                        <label for="roll" title="Tilts the camera, which slants the disk across the frame">Roll</label>
+                        <input type="range" id="roll" min="-90" max="90" value="0" step="1">
+                        <span id="rollVal" class="value">0°</span>
+                    </div>
                 </div>
-
-                <div class="hud__sep"></div>
-
-                <div class="view-presets" role="group" aria-label="Inclination presets">
-                    <button type="button" data-incl="89.5" aria-label="Set edge-on view" aria-pressed="false">Edge</button>
-                    <button type="button" data-incl="86.56" data-look="film" aria-label="Set the cinematic inclination" aria-pressed="true">Film</button>
-                    <button type="button" data-incl="12" aria-label="Set top-down view" aria-pressed="false">Top</button>
-                </div>
-
-                <div class="hud__sep"></div>
 
                 <div class="hud__group">
                     <button id="toggleMotion" type="button" data-active="false" aria-pressed="false">Play</button>
@@ -114,6 +109,17 @@
                         <input type="range" id="spin" min="0" max="0.998" value="0.6" step="0.001">
                         <span id="spinVal" class="value">0.60</span>
                     </div>
+                </div>
+
+                <div class="hud__sep"></div>
+
+                <div class="view-presets" role="group" aria-label="Views and shots">
+                    <button type="button" data-incl="89.5" aria-label="Set edge-on view" aria-pressed="false">Edge</button>
+                    <button type="button" data-incl="86.56" data-look="film" aria-label="Set the cinematic inclination" aria-pressed="true">Film</button>
+                    <button type="button" data-incl="12" aria-label="Set top-down view" aria-pressed="false">Top</button>
+                    <button type="button" data-shot="tilted" aria-label="Tilted shot with a slow drift" title="Tilted, off-center shot (2)">Tilted</button>
+                    <button type="button" data-shot="skim" aria-label="Low shot over the disk with a slow drift" title="Low over the disk (3)">Skim</button>
+                    <button type="button" data-shot="ring" aria-label="Close shot of the shadow and ring with a slow drift" title="Close on the shadow and ring (4)">Ring</button>
                 </div>
             </div>
 

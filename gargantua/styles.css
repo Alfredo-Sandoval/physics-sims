@@ -104,7 +104,7 @@ canvas {
 }
 
 .hud__inner {
-    width: min(100%, 860px);
+    width: min(100%, 920px);
     max-height: inherit;
     margin: 0 auto;
     padding:

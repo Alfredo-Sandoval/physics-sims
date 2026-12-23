@@ -41,6 +41,8 @@ export const fragmentShader = `
     uniform float cameraDistance;
     uniform float cameraAngle;
     uniform float cameraPhi;
+    uniform float cameraRoll;
+    uniform vec2 framing;
     uniform float diskInner;
     uniform float diskOuter;
     uniform float spin;
@@ -289,6 +291,11 @@ export const fragmentShader = `
         float halfWidth = compareViews ? 0.5*resolution.x : resolution.x;
         float look = compareViews ? step(0.0,screen.x) : realism;
         if (compareViews) screen.x -= (look-0.5)*halfWidth;
+        // Framing shifts the lens to place the hole off-center; roll then tilts
+        // the camera about it. kerr.mjs repeats this mapping for the probe.
+        screen -= framing*vec2(halfWidth,frameHeight);
+        float cr = cos(radians(cameraRoll)), sr = sin(radians(cameraRoll));
+        screen = vec2(cr*screen.x + sr*screen.y,cr*screen.y - sr*screen.x);
         float pixelAngle = 2.0*tan(radians(fieldOfView)*0.5)/min(halfWidth,frameHeight);
         vec3 d = normalize(vec3(screen*pixelAngle,1.0));
 

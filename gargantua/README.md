@@ -54,6 +54,8 @@ Open the gear button to reveal the controls.
 - Tap a pixel to inspect its projected light path, its endpoint and the
   number of geometric disk crossings. The path can continue behind gas
   that obscures the view. The orange circle marks the horizon scale.
+- Try **Tilted**, **Skim** or **Ring** for off-center, film-style shots with a
+  slow drift.
 - Try **Orbit** or **Approach**. These guide the viewpoint through a series
   of local observer positions. Neither simulates a freely falling observer.
 - Use **Tools** to [share or capture a view](../README.md#shared-controls).
@@ -67,6 +69,7 @@ Distances are in Schwarzschild radii (r<sub>s</sub>).
 | Distance | Camera distance from the black hole                                   |
 | Tilt     | Viewing inclination: 0° looks down the spin axis, 90° is edge-on      |
 | Orbit   | Camera azimuth around the spin axis (turns the background sky)        |
+| Roll    | Camera tilt, which slants the disk across the frame                   |
 | Inner   | Inner disk radius; it cannot go inside the ISCO for the current spin  |
 | Outer   | Outer disk radius                                                     |
 | Spin    | Dimensionless Kerr spin, 0 to 0.998                                   |
@@ -86,15 +89,18 @@ render resolution and accumulated samples.
 ### Mouse, touch, and keyboard
 
 - **Drag** (mouse or one finger) — orbit the camera and change inclination
+- **Shift+drag** — move the hole within the frame
 - **Scroll or pinch** — zoom
 - **Space** — toggle disk motion
+- **1** to **4** — Film, Tilted, Skim and Ring shots
 - **R** — restore the cinematic preset
 - **C** — toggle Cinema mode
 - **H** — show or hide the HUD
 - **Esc** — close the guide, probe or controls
 
 While the disk is moving or the view is being dragged, the renderer drops its
-resolution as far as needed to hold a steady frame rate. While the disk plays,
+resolution as far as needed to hold a steady frame rate. If fewer pixels save no
+time, the display is setting the pace and full resolution returns. While the disk plays,
 each jittered frame is blended into the previous ones, which anti-aliases it and
 adds a little motion blur along the orbit. Once the view is still, it renders at
 full resolution and averages 24 jittered samples, then idles. Disk strands finer
@@ -109,6 +115,7 @@ gargantua/
 ├── index.html      # shell markup, HUD, and Three.js import map
 ├── main.mjs        # renderer bootstrap, app state, interaction wiring
 ├── kerr.mjs        # single-ray integrator and path diagram
+├── resolution.mjs  # picks the ray-tracing resolution from frame times
 ├── shaders.mjs     # geodesic ray tracer and display shaders
 ├── styles.css      # HUD and loading-card styling
 ├── scripts/
