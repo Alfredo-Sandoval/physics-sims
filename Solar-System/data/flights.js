@@ -928,5 +928,5 @@ export const flights = {"Voyager 2":{"id":-32,"source":"Voyager_2_ST+refit2022_m
 export const encounters = {
   "Voyager 2": [["Jupiter", "1979-07-09"], ["Saturn", "1981-08-26"], ["Uranus", "1986-01-24"], ["Neptune", "1989-08-25"]],
   "Cassini": [["Venus 1", "1998-04-26"], ["Venus 2", "1999-06-24"], ["Earth", "1999-08-18"], ["Jupiter", "2000-12-30"], ["Saturn", "2004-06-29"]],
-  "New Horizons": [["Jupiter", "2007-02-28"], ["Pluto (not shown)", "2015-07-14"]],
+  "New Horizons": [["Jupiter", "2007-02-28"], ["Pluto", "2015-07-14"]],
 };

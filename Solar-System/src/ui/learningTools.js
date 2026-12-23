@@ -73,7 +73,7 @@ function getBodyResults(flightView) {
   const bodies = [getSun(), ...getPlanets(), ...asteroids, ...getMoons()].map(body => {
     const { name, type, parentPlanetName, config } = body.userData;
     const group = parentPlanetName ?? (type === "star" ? "Star"
-      : type === "asteroid" ? (config.classification === "Asteroid" ? "" : `${config.classification} · `) + "Asteroid belt" : "Planet");
+      : type === "asteroid" ? (config.classification === "Asteroid" ? "" : `${config.classification} · `) + "Asteroid belt" : config.classification ?? "Planet");
     return { name, kind: type, group, body };
   });
   return [...bodies, ...rides];

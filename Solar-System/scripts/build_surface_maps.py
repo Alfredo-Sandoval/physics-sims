@@ -1,7 +1,7 @@
-"""Build the close-up maps of Earth, the Moon, Mars, Mercury and Jupiter.
+"""Build the close-up maps of Earth, the Moon, Mars, Mercury, Jupiter, Pluto and Charon.
 
 Every source is a public NASA, USGS or PDS product. Download the files listed in
-SOURCES (about 2.4 GB) into one folder, then run from the repository root:
+SOURCES (about 3.6 GB) into one folder, then run from the repository root:
     uv run --with numpy,pillow,opencv-python-headless,tifffile \\
         Solar-System/scripts/build_surface_maps.py DOWNLOADS [name ...]
 Then `git add` the results and run scripts/build_textures.py for the smaller copies.
@@ -35,11 +35,17 @@ SOURCES = {
     "mercury_color.tif": f"{USGS}/Mercury_MESSENGER_MDIS_Basemap_MD3Color_Mosaic_Global_665m.tif",
     "mercury_height.tif": f"{USGS}/Mercury_Messenger_USGS_DEM_Global_665m_v2.tif",
     "jupiter.jpg": f"{NASA}/psd/photojournal/pia/pia07/pia07782/PIA07782.jpg",
+    # New Horizons. The first two are USGS brightness and height; NASA's map adds color.
+    "pluto_gray.tif": f"{USGS}/Pluto_NewHorizons_Global_Mosaic_300m_Jul2017_8bit.tif",
+    "pluto_height.tif": f"{USGS}/Pluto_NewHorizons_Global_DEM_300m_Jul2017_16bit.tif",
+    "pluto_color.jpg": f"{NASA}/psd/photojournal/pia/pia11/pia11707/PIA11707.jpg",
+    "charon_gray.tif": f"{USGS}/Charon_NewHorizons_Global_Mosaic_300m_Jul2017_8bit.tif",
+    "charon_height.tif": f"{USGS}/Charon_NewHorizons_Global_DEM_300m_Jul2017_16bit.tif",
 }
 # Slopes are stored steeper than they are, because gentle ones would round to flat in
 # 8 bits. src/rendering/surface.js divides by the same gain.
-RELIEF_GAIN = {"moon": 4, "mercury": 4, "mars": 8}
-RADIUS_M = {"moon": 1_737_400, "mercury": 2_439_400, "mars": 3_389_500}
+RELIEF_GAIN = {"moon": 4, "mercury": 4, "mars": 8, "pluto": 4, "charon": 4}
+RADIUS_M = {"moon": 1_737_400, "mercury": 2_439_400, "mars": 3_389_500, "pluto": 1_188_300, "charon": 606_000}
 
 
 def resize(image: np.ndarray, width: int) -> np.ndarray:
@@ -157,9 +163,59 @@ def jupiter(source: Path) -> None:
     save("jupiter_cassini.webp", photo(source / "jupiter.jpg", 3600), 90)
 
 
-def normal_map(body: str, height: np.ndarray, width: int = 4096) -> None:
-    # Height maps start at longitude 0; the color maps start at 180 degrees west.
-    height = np.roll(resize(height.astype(np.float32), width), width // 2, axis=1)
+def fill_unseen(image: np.ndarray, seen: np.ndarray) -> np.ndarray:
+    """Continue an image into places never photographed, as ever broader averages."""
+    height, width = seen.shape
+    small = (1024, 512)
+    image = image.reshape(height, width, -1)
+    known = cv2.resize(seen.astype(np.float32), small, interpolation=cv2.INTER_AREA)
+    values = cv2.resize(image * seen[..., None], small, interpolation=cv2.INTER_AREA).reshape(512, 1024, -1)
+    fill = np.broadcast_to(values.sum(axis=(0, 1)) / known.sum(), values.shape).astype(np.float32)
+    wrap = lambda m: np.concatenate([m, m, m], axis=1)
+    for sigma in (90, 40, 16, 6):
+        weight = cv2.GaussianBlur(wrap(known), (0, 0), sigma)[:, 1024:2048, None]
+        blurred = cv2.GaussianBlur(wrap(values), (0, 0), sigma).reshape(512, 3072, -1)[:, 1024:2048]
+        near = smoothstep(0.02, 0.4, weight)
+        fill = fill + (blurred / np.maximum(weight, 1e-6) - fill) * near
+    fill = cv2.resize(fill, (width, height), interpolation=cv2.INTER_CUBIC).reshape(height, width, -1)
+    trust = cv2.GaussianBlur(cv2.erode(seen.astype(np.uint8), np.ones((3, 3), np.uint8), iterations=width // 340).astype(np.float32), (0, 0), width / 900)
+    return fill + (image - fill) * (trust * seen)[..., None]
+
+
+def new_horizons(path: Path, width: int) -> tuple[np.ndarray, np.ndarray]:
+    raw = tifffile.memmap(path, mode="r")
+    seen = resize((raw > 0).astype(np.uint8) * 255, width) > 250
+    return resize(raw, width).astype(np.float32), seen
+
+
+def pluto(source: Path) -> None:
+    grey, seen = new_horizons(source / "pluto_gray.tif", 8192)
+    color = photo(source / "pluto_color.jpg", 2048)
+    known = color.max(axis=-1) > 12
+    # NASA's map exaggerates color. Keep under half, over the pale tan of natural views.
+    hue = fill_unseen(color / np.maximum(luminance(color), 20)[..., None], known)
+    hue = cv2.resize(cv2.GaussianBlur(hue, (0, 0), 3), (8192, 4096), interpolation=cv2.INTER_CUBIC)
+    shade = fill_unseen(grey, seen) / 255
+    tan = np.array([1.05, 0.98, 0.89], np.float32) * (1 + 0.42 * (hue - 1))
+    # Both sources are centered on 180 degrees east, the middle of the heart.
+    save("pluto_newhorizons.webp", np.roll(255 * (0.06 + 0.98 * shade) * tan, 4096, axis=1), 80)
+
+
+def charon(source: Path) -> None:
+    grey, seen = new_horizons(source / "charon_gray.tif", 4096)
+    shade = fill_unseen(grey, seen) / 255
+    latitude = np.linspace(90, -90, 2048, dtype=np.float32)[:, None, None]
+    # Its north pole is stained red by gas that escaped from Pluto.
+    stain = 0.75 * smoothstep(58, 78, latitude)
+    tint = np.array([1.0, 0.985, 0.965], np.float32) + stain * np.array([0.12, -0.05, -0.16], np.float32)
+    save("Moon_JPG_Collection/charon_newhorizons.webp", 255 * (0.08 + 0.72 * shade) * tint, 82)
+
+
+def normal_map(body: str, height: np.ndarray, width: int = 4096, starts_at_zero: bool = True) -> None:
+    # Most height maps start at longitude 0; the color maps start at 180 degrees west.
+    height = resize(height.astype(np.float32), width)
+    if starts_at_zero:
+        height = np.roll(height, width // 2, axis=1)
     latitude = np.linspace(np.pi / 2, -np.pi / 2, width // 2, dtype=np.float32)[:, None]
     step = 2 * np.pi * RADIUS_M[body] / width
     east = (np.roll(height, -1, 1) - np.roll(height, 1, 1)) / (2 * step * np.maximum(np.cos(latitude), 0.03))
@@ -184,8 +240,24 @@ def mercury_normal(source: Path) -> None:
     normal_map("mercury", tifffile.memmap(source / "mercury_height.tif", mode="r").clip(-9000, 9000))
 
 
+def pluto_normal(source: Path) -> None:
+    normal_map("pluto", new_horizons_height(source / "pluto_height.tif"))
+
+
+def charon_normal(source: Path) -> None:
+    normal_map("charon", new_horizons_height(source / "charon_height.tif"), starts_at_zero=False)
+
+
+def new_horizons_height(path: Path) -> np.ndarray:
+    raw = tifffile.memmap(path, mode="r")
+    missing = raw == -32768
+    seen = resize(missing.astype(np.uint8) * 255, 4096) < 5
+    return fill_unseen(resize(np.where(missing, 0, raw).astype(np.float32), 4096), seen)[..., 0]
+
+
 BUILDERS = {build.__name__: build for build in (
-    earth, earth_water, earth_night, earth_clouds, moon, moon_normal, mars, mars_normal, mercury, mercury_normal, jupiter)}
+    earth, earth_water, earth_night, earth_clouds, moon, moon_normal, mars, mars_normal, mercury, mercury_normal, jupiter,
+    pluto, pluto_normal, charon, charon_normal)}
 
 if __name__ == "__main__":
     if len(sys.argv) < 2 or not set(sys.argv[2:]) <= BUILDERS.keys():

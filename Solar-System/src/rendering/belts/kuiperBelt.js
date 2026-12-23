@@ -16,7 +16,7 @@ function normalizeAngle(angleRadians) {
 /**
  * Create a realistic Kuiper Belt with:
  * - Individual Keplerian orbits for each Kuiper Belt object
- * - Named dwarf planets (Pluto, Eris, Makemake, Haumea)
+ * - Named dwarf planets (Eris, Makemake, Haumea); Pluto is in data/solar-system.json
  * - Ice and rock composition-based materials
  * - More spread out than asteroid belt
  */
@@ -297,15 +297,6 @@ function createNamedKBObjects(scene, belt) {
 
   // Data: name, semi-major axis (AU), size multiplier, color, type
   const majorKBObjects = [
-    {
-      name: "Pluto",
-      a: 39.5,
-      size: 1.2,
-      color: 0xe6f3ff,
-      type: "Dwarf Planet",
-      diameter: "2376 km",
-      composition: "Icy rock with nitrogen atmosphere",
-    },
     {
       name: "Eris",
       a: 67.7,

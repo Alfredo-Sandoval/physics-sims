@@ -1,7 +1,7 @@
 import { Vector3, Quaternion } from "three";
 import { cancelCameraFraming } from "../core/state.js";
 
-const latitudes = { Mercury: 14, Venus: 23, Earth: 16, Mars: 12, Jupiter: 8, Saturn: 19, Uranus: 34, Neptune: 18 };
+const latitudes = { Mercury: 14, Venus: 23, Earth: 16, Mars: 12, Jupiter: 8, Saturn: 19, Uranus: 34, Neptune: 18, Pluto: 14 };
 
 // Approach on the lit side, above the planet's equator so its rings stay open.
 function inspectionDirection(target, position, camera, out, system) {
@@ -10,8 +10,9 @@ function inspectionDirection(target, position, camera, out, system) {
     // Approach moons from the day side, even when arriving from a distant planet.
     return out.copy(position).negate().normalize().addScaledVector(new Vector3(0, 1, 0), 0.38);
   }
-  if (!spinFrameQuaternion) return out.subVectors(camera.position, position);
-  const pole = new Vector3(0, 1, 0).applyQuaternion(spinFrameQuaternion);
+  if (!spinFrameQuaternion && !target.userData.atPlanet) return out.subVectors(camera.position, position);
+  const pole = new Vector3(0, 1, 0);
+  if (spinFrameQuaternion) pole.applyQuaternion(spinFrameQuaternion);
   out.copy(position).negate().normalize();
   const side = Math.sign(out.dot(pole)) || 1;
   out.addScaledVector(pole, -out.dot(pole));

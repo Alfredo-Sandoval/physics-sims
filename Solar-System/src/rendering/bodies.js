@@ -471,7 +471,8 @@ function createMoonSystem(planetCfg, planetGroup, planetRadius, loader) {
     // Scale relative to parent planet size for better visual balance
     const planetScale =
       Number.isFinite(planetRadius) && planetRadius > 0 ? Math.min(1.0, planetRadius / 10) : 1.0;
-    const moonSizeRaw = baseMoonSize * planetScale;
+    // Charon keeps its true size next to Pluto; the usual rule would shrink it to a speck.
+    const moonSizeRaw = readFiniteNumber(m.scaledRadius) ?? baseMoonSize * planetScale;
     const moonR = Math.max(
       CONSTANTS.MIN_MOON_RADIUS,
       Math.min(Number.isFinite(moonSizeRaw) ? moonSizeRaw : CONSTANTS.MIN_MOON_RADIUS, CONSTANTS.MAX_MOON_RADIUS)

@@ -1,6 +1,6 @@
 import {
   checkRotation, checkOrientation, checkKeyboard, checkBeltGraph, checkCometRide, checkNamedAsteroids, checkRendering, checkInspectionLabel,
-  checkSystemGeometry, checkLabelPlacement, checkSpeedControl, checkCloseUpMaps, checkMoonSpeeds,
+  checkSystemGeometry, checkLabelPlacement, checkSpeedControl, checkCloseUpMaps, checkMoonSpeeds, checkPluto,
 } from "./solar-system.regressions.js";
 
 export async function runBehaviorChecks(win, { assert, wait, waitFor }) {
@@ -81,6 +81,7 @@ export async function runBehaviorChecks(win, { assert, wait, waitFor }) {
   await checkLabelPlacement(win, { assert, wait, nextDraw, app, state });
   await checkSpeedControl(win, { assert, nextDraw, app, playback, config });
   await checkMoonSpeeds(win, { assert, wait, waitFor, nextDraw, app, playback, state, config });
+  await checkPluto(win, { assert, waitFor, nextDraw, app, state, config });
   playback.applySimulationSpeed(-1);
   playback.applySimulationSpeed(0);
 

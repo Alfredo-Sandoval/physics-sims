@@ -3,9 +3,9 @@ import { CLOUD_OPACITY, CLOUD_SCALE_FACTOR, PLANET_AIR, PLANET_ROUGHNESS } from 
 import { loadTexture } from "./textures.js";
 
 // The normal maps store slopes steeper than they are (RELIEF_GAIN in
-// scripts/build_surface_maps.py). These scales leave the Moon and Mercury at about
-// twice their true relief and Mars at about three times.
-const NORMAL_SCALE = { Moon: 0.5, Mercury: 0.5, Mars: 0.36 };
+// scripts/build_surface_maps.py). These scales leave the Moon, Mercury, Pluto and Charon
+// at about twice their true relief and Mars at about three times.
+const NORMAL_SCALE = { Moon: 0.5, Mercury: 0.5, Mars: 0.36, Pluto: 0.5, Charon: 0.5 };
 
 function pixel(r, g, b) {
   const texture = new THREE.DataTexture(new Uint8Array([r, g, b, 255]), 1, 1);

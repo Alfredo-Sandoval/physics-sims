@@ -68,7 +68,7 @@ storage is needed.
 
 ### Solar System
 
-The eight planets, their major moons, the asteroid and Kuiper belts, and named
+The eight planets and Pluto, their major moons, the asteroid and Kuiper belts, and named
 asteroids, placed by date. Fly between bodies, run time forward or backward,
 or jump to any date.
 
@@ -155,7 +155,7 @@ project folder.
 
 | Suite | Command | What it checks |
 | --- | --- | --- |
-| Solar System data | `cd Solar-System && npm test` | Data, assets, module boundaries, and positions against the Horizons samples for all eight planets |
+| Solar System data | `cd Solar-System && npm test` | Data, assets, module boundaries, and positions against the Horizons samples for the eight planets and Pluto |
 | Solar System in the browser | `uv run --python 3.12 --with playwright tests/run_browser_tests.py` | Boots the app in headless Chromium and checks rendering, labels, navigation, time controls, layout, and cleanup |
 | Ephemeris parser | `uv run --python 3.12 --with hypothesis tests/test_ephemeris_properties.py` | Property-based tests of the JavaScript ephemeris parser |
 | Dynamics | `node tests/orbit.test.mjs` | Two-body orbits, launch, precession, inspiral and pause |

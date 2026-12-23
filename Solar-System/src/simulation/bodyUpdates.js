@@ -32,9 +32,11 @@ function moonsOf(group) {
  */
 export function advanceMoonClocks(planets, playedDays, seconds) {
   let away = false;
-  for (const moons of planets.map(moonsOf)) {
+  for (const planet of planets) {
+    const moons = moonsOf(planet);
     if (!moons.length) continue;
-    const mostDays = Math.min(...moons.map(lapDays)) * seconds / CONSTANTS.MIN_MOON_LAP_SECONDS;
+    const lapSeconds = planet.userData.config.facesMoon ? CONSTANTS.MIN_LOCKED_PAIR_LAP_SECONDS : CONSTANTS.MIN_MOON_LAP_SECONDS;
+    const mostDays = Math.min(...moons.map(lapDays)) * seconds / lapSeconds;
     const skippedDays = playedDays - THREE.MathUtils.clamp(playedDays, -mostDays, mostDays);
     const spareTurn = mostDays > 0 ? 2 * Math.PI * seconds / CONSTANTS.MIN_MOON_LAP_SECONDS * (1 - Math.min(1, Math.abs(playedDays) / mostDays)) : 0;
     for (const moon of moons) {
@@ -93,6 +95,10 @@ export function updateRotations(planets, days = getSimulatedDays()) {
         ? mu.currentMeanAnomaly + (mu.orbitArgPeriapsisRad || 0) + Math.PI
         : angleAtDays(days, displayedSpinPeriod(mu.config.rotationPeriod), mu.rotationDirection, mu.initialMeanAnomaly);
       moon.quaternion.setFromAxisAngle(SPIN_AXIS, spin).premultiply(moonOrbitFrame);
+      // Pluto and Charon are locked to each other: longitude 0 always faces the moon.
+      if (mu.name === ud.config.facesMoon) {
+        mesh.rotation.y = mu.currentMeanAnomaly + mu.orbitArgPeriapsisRad + mu.orbitAscendingNodeRad;
+      }
     }
   }
 }

@@ -22,8 +22,10 @@ Open <http://localhost:8888/Solar-System/>. The dependencies are bundled.
   layers where configured
 - **Earth up close** — city lights on the night side, the Sun's glint on the oceans,
   cloud shadows, a blue rim and a warm band at sunrise and sunset
-- **Real terrain** — measured heights make craters and canyons on the Moon, Mars and
-  Mercury catch the light near the line between day and night
+- **Real terrain** — measured heights make craters and canyons on the Moon, Mars, Mercury,
+  Pluto and Charon catch the light near the line between day and night
+- **Pluto and Charon** — a double world mapped by New Horizons, with Pluto's bright heart
+  and blue haze. They always show each other the same face, in their real places for the date
 - **Rings to scale** — Jupiter, Saturn, Uranus and Neptune each have their own rings at
   their real widths, and Saturn's shadow shows the gaps
 - **Orbital motion** — the timeline identifies whether the planets use
@@ -96,7 +98,7 @@ Open <http://localhost:8888/Solar-System/>. The dependencies are bundled.
   planetary orbits in view
 - **Top-Down (Ecliptic)** — look from ecliptic north (prograde = CCW)
 - **Keyboard** — Space pauses/resumes; + and − change speed without changing
-  direction or unpausing; 0–8 selects a body; Esc deselects; R restores the
+  direction or unpausing; 0–9 selects a body; Esc deselects; R restores the
   inner view; O, L, and M toggle orbits, planet labels, and moon labels; S and V
   switch scale and focus modes; F toggles fullscreen; ? or H lists shortcuts;
   / or Ctrl/Cmd+K searches bodies. Shortcuts work after clicking a button;
@@ -133,7 +135,7 @@ moves between recorded samples independently of the main simulation clock.
 **Fly this path in 3D** then plays the mission in the main scene from the
 chosen sample. The simulation date drives the craft and the planets together,
 so each flyby happens beside its planet. Closing the card restores the earlier
-date, speed and view. Pluto is not modeled, so that flyby shows the craft alone.
+date, speed and view.
 Segments between samples are straight, so they do not
 resolve individual maneuvers, and the speed shown is the average over one
 segment. Orbits and paths share one AU scale, but planets are enlarged, so
@@ -223,6 +225,7 @@ Solar-System/
     ├── build_asteroids.py  # downloads data/asteroids.bin from JPL
     ├── build_planet_maps.py # draws the Venus and Neptune visible-light maps
     ├── build_surface_maps.py # builds the close-up maps from NASA and USGS data
+    ├── build_pluto.py      # writes Pluto and Charon into the catalog from JPL Horizons
     └── build_textures.py   # regenerates textures/1024/, 4096/ and textureSizes.js
 ```
 
@@ -242,7 +245,7 @@ graphics card a strip per frame, so a large map does not freeze the picture. Aft
 
 Run `npm test` inside `Solar-System/` for data, assets, module paths,
 dependency-cycle checks, and position comparisons against the bundled Horizons
-samples across all eight planets.
+samples for the eight planets and Pluto.
 
 A browser smoke test for this app lives in the repo's [tests/](../tests/)
 directory. Serve the repo root and open
@@ -276,6 +279,15 @@ Moons orbit at their real rates until a planet's quickest moon would lap in unde
 twice for each lap of Europa. Slowing down or pausing brings each moon back to its place
 for the date within about 3 seconds, and jumping to a date places it there at once.
 Earth's Moon keeps to the date up to about 7 days per second, past the starting rate.
+
+Pluto and Charon are locked to each other, so Pluto turns once per lap of Charon and its
+spin is real rather than illustrative. When time runs fast the pair slows to one lap every
+20 seconds. Pluto's axis is tipped 120°, so its north, and the top of the heart in
+published pictures, points down here. The far south has never been photographed and is drawn
+as a plain tone. Pluto's haze has its real height, but its brightness is illustrative, and
+the maps' colors are toned down by eye from NASA's exaggerated ones. JPL's table of mean
+elements no longer lists Pluto, so its row is one fixed ellipse fitted to Horizons for
+1800–2110. It stays within 0.034 AU, and within 0.012 AU from 2000 to 2027. Charon keeps its true size next to Pluto in both scale modes.
 
 Moon distances, in planet radii, are compressed outward from the edge of the
 planet's rings, or from its surface: r′ = edge·(r/edge)^0.3. Moons keep their
@@ -331,7 +343,8 @@ does not calculate physical irradiance or eclipse contacts.
   NASA Earth Observatory's Blue Marble and Black Marble; the Moon is the LRO LROC color
   mosaic from the NASA SVS CGI Moon Kit with LOLA heights; Mars is the USGS Viking color
   mosaic with MOLA heights; Mercury is the USGS MESSENGER mosaic and heights; Jupiter is
-  NASA/JPL's Cassini map (PIA07782)
+  NASA/JPL's Cassini map (PIA07782). Pluto and Charon are the USGS New Horizons mosaics and
+  heights, with Pluto's color from NASA's map (PIA11707)
 - `venus_clouds.webp` is drawn by `scripts/build_planet_maps.py`, which also recolors
   `neptune.jpg` into `neptune_natural.webp`. `venus.jpg` is no longer displayed
 - Asteroid orbits, diameters and albedos come from the JPL Small-Body Database

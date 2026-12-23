@@ -8,7 +8,8 @@ const DAYS_PER_CENTURY = 36525;
 // ecliptic and their rates per century, fitted to 1800–2050.
 // https://ssd.jpl.nasa.gov/planets/approx_pos.html
 // a (AU), e, inclination, mean longitude, longitude of perihelion, node (degrees).
-// Earth's row is the Earth–Moon barycenter.
+// Earth's row is the Earth–Moon barycenter. JPL's table no longer lists Pluto, so
+// scripts/build_pluto.py fits one fixed ellipse to Horizons, closest around 2015 and 2026.
 const MEAN_ELEMENTS = {
   Mercury: [[0.38709927, 0.20563593, 7.00497902, 252.2503235, 77.45779628, 48.33076593],
     [0.00000037, 0.00001906, -0.00594749, 149472.67411175, 0.16047689, -0.12534081]],
@@ -26,6 +27,8 @@ const MEAN_ELEMENTS = {
     [-0.00196176, -0.00004397, -0.00242939, 428.48202785, 0.40805281, 0.04240589]],
   Neptune: [[30.06992276, 0.00859048, 1.77004347, -55.12002969, 44.96476227, 131.78422574],
     [0.00026291, 0.00005105, 0.00035372, 218.45945325, -0.32241464, -0.00508664]],
+  Pluto: [[39.48063476, 0.24889426, 17.14086111, 238.93488456, 224.0726367, 110.30753326],
+    [0, 0, 0, 145.20076759, 0, 0]],
 };
 
 /** Elements at a Julian date (angles in radians), or null for bodies outside the table. */

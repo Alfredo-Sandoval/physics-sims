@@ -298,7 +298,7 @@ async function runSolarSystemSmoke() {
     "cleanup stops frame updates and clears shared state");
 
   await application.init();
-  assert(mobileDoc.querySelectorAll("canvas").length === 1 && mobileState.getPlanets().length === 8,
+  assert(mobileDoc.querySelectorAll("canvas").length === 1 && mobileState.getPlanets().length === 9,
     "restart creates one renderer and one planet catalog");
   mobileDoc.getElementById("togglePlaybackBtn").click();
   assert(mobileState.getSimulationSpeed() === 0, "restart binds the playback button once");

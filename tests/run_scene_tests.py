@@ -66,6 +66,16 @@ def check_flight(page: Page) -> None:
     assert closed["craft"] is False and closed["followed"] is None, closed
     assert abs(closed["days"] - start["days"]) < 60, (start, closed)
 
+    page.click("#explore")
+    page.select_option("#experiment", "New Horizons")
+    page.click("#visit")
+    page.click("#flightStops button:has-text('Pluto')")
+    page.wait_for_function("document.querySelector('#flightDate').textContent === '2015-07-14'")
+    flyby = page.evaluate(FLIGHT_STATE)
+    assert flyby["followed"] == "New Horizons" and flyby["toPluto"] < 2, flyby
+    page.click("#flightClose")
+    page.wait_for_selector("#flightCard", state="hidden")
+
 
 def check_labels_pass_input(page: Page) -> None:
     """Scrolling, dragging and tapping on a name label must all reach the scene."""
@@ -106,9 +116,9 @@ def check_labels_pass_input(page: Page) -> None:
 FLIGHT_STATE = """async () => {
   const { getState } = await import("/Solar-System/src/core/state.js");
   const s = getState(), craft = s.flightPath?.craft;
-  const neptune = s.planets.find(planet => planet.userData.name === "Neptune");
+  const to = name => craft?.position.distanceTo(s.planets.find(planet => planet.userData.name === name).position);
   return { days: s.simulatedDays, speed: s.simulationSpeed, followed: s.followTarget?.userData.name ?? null,
-    craft: Boolean(s.scene.getObjectByName("FlightPath")), toNeptune: craft?.position.distanceTo(neptune.position) };
+    craft: Boolean(s.scene.getObjectByName("FlightPath")), toNeptune: to("Neptune"), toPluto: to("Pluto") };
 }"""
 
 

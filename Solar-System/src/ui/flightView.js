@@ -90,9 +90,11 @@ export function setupFlightView({ epochJD, modes }) {
     modes.presets.fit(center, radius * (innerWidth < innerHeight ? 1.7 : 1.35));
   }
 
-  function followCraft() {
+  // At a flyby, come close enough to see even Pluto beside the craft, from its sunlit side.
+  function followCraft(planet) {
     if (getState().selectedObject) deselectObject();
-    updateFollowTarget(active.path.craft, FOLLOW_DISTANCE);
+    active.path.craft.userData.atPlanet = Boolean(planet);
+    updateFollowTarget(active.path.craft, planet ? Math.min(FOLLOW_DISTANCE, 14 * planet.userData.displayRadius) : FOLLOW_DISTANCE);
   }
 
   function open(name, { jd, play = true } = {}) {
@@ -103,7 +105,7 @@ export function setupFlightView({ epochJD, modes }) {
     const comet = isComet(name) && !getState().renderer.isWebGPURenderer ? createComet(name, samples) : null;
     const first = samples[0][0], last = samples.at(-1)[0];
     const path = createFlightPath(getState().scene, name, samples, comet);
-    path.craft.userData.onSelect = followCraft;
+    path.craft.userData.onSelect = () => followCraft();
     active = { name, path, samples, first, last, before, jd: first, comet: isComet(name), pace: null, joinAt: null };
     setFlightPath({ craft: path.craft, update });
     createPlanetLabel(path.craft);
@@ -125,7 +127,7 @@ export function setupFlightView({ epochJD, modes }) {
         applySimulationSpeed(0);
         active.joinAt = null;
         seek(Math.min(last, julianDay(date)));
-        followCraft();
+        followCraft(active.comet ? null : getState().planets.find((body) => body.userData.name === place.split(" ")[0]));
       });
       return button;
     }));

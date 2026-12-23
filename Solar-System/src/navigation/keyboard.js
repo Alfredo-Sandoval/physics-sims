@@ -5,7 +5,7 @@ import { getSelectedObject, getCelestialBodies, getSimulationSpeed,
 import { applySimulationSpeed, getResumeSpeed, isPausedSpeed, scaleSimulationSpeed } from "../ui/playback.js";
 import { targetOwnsKey } from "./shortcutTargets.js";
 
-const PLANET_KEYS = ["Sun", "Mercury", "Venus", "Earth", "Mars", "Jupiter", "Saturn", "Uranus", "Neptune"];
+const PLANET_KEYS = ["Sun", "Mercury", "Venus", "Earth", "Mars", "Jupiter", "Saturn", "Uranus", "Neptune", "Pluto"];
 let keyboardShortcutHandler = null;
 let shortcutsHelpVisible = false;
 
@@ -100,6 +100,7 @@ export function setupKeyboardShortcuts(scene) {
       case "6":
       case "7":
       case "8":
+      case "9":
         goToBody(PLANET_KEYS[parseInt(e.key)]);
         break;
       case "f":

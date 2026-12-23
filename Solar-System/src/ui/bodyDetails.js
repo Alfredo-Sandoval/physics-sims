@@ -113,8 +113,8 @@ export function displayObjectInfo(obj) {
   }
 
   const textureNote = document.getElementById("info-texture-note");
-  textureNote.hidden = !cfg.textureNote;
-  textureNote.textContent = cfg.textureNote ? `Illustrative texture. ${cfg.textureNote}` : "";
+  textureNote.hidden = !cfg.textureNote && !cfg.mapNote;
+  textureNote.textContent = cfg.textureNote ? `Illustrative texture. ${cfg.textureNote}` : cfg.mapNote ?? "";
   document.getElementById("info-technical").open = false;
   document.getElementById("info-more-facts").open = false;
   const facts = cfg.coolFacts?.length ? cfg.coolFacts : [

@@ -35,7 +35,7 @@ export const EARTH_RADIUS_KM = 6378.1366; // JPL equatorial radius (km) for info
 // Distant-planet markers and the Explore diagrams share these.
 export const BODY_COLORS = Object.freeze({
   Sun: "#ffd18b", Mercury: "#b9afa6", Venus: "#f2dfb4", Earth: "#65baff", Moon: "#b9bec6", Mars: "#e8794a",
-  Jupiter: "#e2b586", Saturn: "#f4d49e", Uranus: "#a6e6e8", Neptune: "#8db9f2",
+  Jupiter: "#e2b586", Saturn: "#f4d49e", Uranus: "#a6e6e8", Neptune: "#8db9f2", Pluto: "#d8bfa3",
 });
 export const ORBIT_LINE_COLOR = 0x5d6f91; // Brighter slate-blue for clearer orbit readability
 export const SELECTED_HIGHLIGHT_COLOR = 0xffbd50;
@@ -67,6 +67,8 @@ export const MAX_PLANET_SPIN_SECONDS_AT_1X = 60;
 // When time runs fast, a planet's moons all slow down together so that the quickest
 // takes this long per lap. Io would otherwise circle Jupiter three times a second at 1×.
 export const MIN_MOON_LAP_SECONDS = 4;
+// Pluto turns once per lap of Charon, so the pair keeps to a pace its surface can be seen at.
+export const MIN_LOCKED_PAIR_LAP_SECONDS = 20;
 
 /* Planetary rings (visual only) --------------------------------------- */
 export const SATURN_RING_INNER_RADIUS_FACTOR = 1.15;
@@ -107,6 +109,8 @@ export const PLANET_AIR = Object.freeze({
   Saturn: air(0.012, 0.0022, [0.02, 0.03, 0.05], [0.1, 0.085, 0.055], [0.02, 0.035, 0.07], 0.5, 1.2),
   Uranus: air(0.012, 0.0024, [0.05, 0.1, 0.16], [0.03, 0.04, 0.04], [0.09, 0.02, 0.01], 0.4, 1.2),
   Neptune: air(0.012, 0.0024, [0.05, 0.11, 0.22], [0.02, 0.03, 0.04], [0.11, 0.035, 0.01], 0.4, 1.2),
+  // Pluto's thin blue haze really does reach 200 km up, a sixth of its radius.
+  Pluto: air(0.15, 0.04, [0.004, 0.007, 0.012], [0.006, 0.01, 0.018], [0, 0, 0], 0.7, 1.6),
 });
 
 /* Material properties -------------------------------------------------- */

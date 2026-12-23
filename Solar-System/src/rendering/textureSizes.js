@@ -4,6 +4,7 @@
 export const ORIGINAL_TEXTURE_SIZES = {
   "Moon_JPG_Collection/ariel.jpg": [1440, 720],
   "Moon_JPG_Collection/callisto.jpg": [1440, 720],
+  "Moon_JPG_Collection/charon_newhorizons.webp": [4096, 2048],
   "Moon_JPG_Collection/deimos.jpg": [1440, 720],
   "Moon_JPG_Collection/dione.jpg": [1440, 720],
   "Moon_JPG_Collection/enceladus.jpg": [1440, 720],
@@ -31,6 +32,7 @@ export const ORIGINAL_TEXTURE_SIZES = {
   "mercury_messenger.webp": [8192, 4096],
   "neptune.jpg": [2048, 1024],
   "neptune_natural.webp": [2048, 1024],
+  "pluto_newhorizons.webp": [8192, 4096],
   "saturn.jpg": [2048, 1024],
   "saturn_ring.png": [2048, 125],
   "sun.jpg": [2048, 1024],
@@ -44,6 +46,7 @@ export const ORIGINAL_TEXTURE_SIZES = {
 export const SOURCE_TEXTURE_HASHES = {
   "Moon_JPG_Collection/ariel.jpg": "fc0f8a59b5c29e44",
   "Moon_JPG_Collection/callisto.jpg": "b9f4fa5db94debab",
+  "Moon_JPG_Collection/charon_newhorizons.webp": "5881f57dac84c561",
   "Moon_JPG_Collection/deimos.jpg": "204e89cc7dc128e9",
   "Moon_JPG_Collection/dione.jpg": "c55d228900524557",
   "Moon_JPG_Collection/enceladus.jpg": "4e16d38b98b78846",
@@ -71,6 +74,7 @@ export const SOURCE_TEXTURE_HASHES = {
   "mercury_messenger.webp": "75ca7061f11fa0d5",
   "neptune.jpg": "cb42ea82709741d2",
   "neptune_natural.webp": "675212ff86c1c0cf",
+  "pluto_newhorizons.webp": "ebb9bcbf71c0fb82",
   "saturn.jpg": "54a900ca9bf7ab62",
   "saturn_ring.png": "4b0644b2f3ef259f",
   "sun.jpg": "ff0f076ba65e03b5",

@@ -111,7 +111,8 @@ function setupNavigation(planetConfigs, selectable, layers) {
     const tracking = Boolean(selected && getFollowTarget() === selected);
     motion.hidden = !selected || selected.userData.type === "star";
     const lunar = selected?.userData.type === "moon" || getState().systemView;
-    motion.textContent = lunar ? "Illustrative moon orbits and spin"
+    motion.textContent = ["Pluto", "Charon"].includes(selected?.userData.name) ? "True spin at slow speeds"
+      : lunar ? "Illustrative moon orbits and spin"
       : selected?.userData.type === "asteroid" ? "Illustrative surface and spin" : "Illustrative spin";
     follow.disabled = !selected;
     const action = tracking ? "Following" : "Follow";

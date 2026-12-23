@@ -9,7 +9,8 @@ export async function checkRotation(win, { assert, nextDraw, app, state, config 
       const mesh = body.userData.planetMesh;
       assert(pole(mesh).distanceTo(poles[index]) < 1e-10,
         `${body.userData.name}'s pole stays fixed while its surface rotates (${seconds}s)`);
-      if (seconds === 1) {
+      // Pluto keeps Charon's real pace instead; checkPluto covers it.
+      if (seconds === 1 && !body.userData.config.facesMoon) {
         // At most one minute per displayed turn; catch the old 19/80-minute rotations.
         assert(mesh.rotation.y >= 2 * Math.PI / 60 - 1e-10 && mesh.rotation.y < Math.PI,
           `${body.userData.name} has visible, readable surface motion at 1×`);
@@ -745,4 +746,44 @@ export async function checkCometRide(win, { assert, waitFor, nextDraw, state, pl
   assert(!state.scene.getObjectByName("CometTails") && Math.abs(state.simulatedDays - before.days) < 1e-6 &&
     playback.getResumeSpeed() === before.speed && state.camera.position.distanceTo(before.camera) < 1e-3,
     "closing the ride returns to the earlier date, speed and view");
+}
+
+export async function checkPluto(win, { assert, waitFor, nextDraw, app, state, config }) {
+  const THREE = await win.eval('import("three")');
+  const { advanceMoonClocks, resetMoonClocks, updateRotations } = await win.eval('import("/Solar-System/src/simulation/bodyUpdates.js")');
+  const start = app.getSimulatedDays();
+  const named = (name) => state.celestialBodies.filter((body) => body.userData.name === name);
+  assert(named("Pluto").length === 1 && named("Charon").length === 1, "there is one Pluto and one Charon");
+  const [pluto] = named("Pluto"), [charon] = named("Charon"), globe = pluto.userData.planetMesh;
+  const world = (object) => object.getWorldPosition(new THREE.Vector3());
+  const front = (mesh) => new THREE.Vector3(1, 0, 0).applyQuaternion(mesh.getWorldQuaternion(new THREE.Quaternion()));
+
+  // Charon's direction from Pluto in JPL Horizons, in ecliptic J2000 coordinates.
+  const epochJD = pluto.userData.config.kepler.epochJD;
+  for (const [jd, x, y, z] of [[2457218, -14385.916, -10726.269, 7879.686], [2463000, 277.018, 10583.23, 16487.817]]) {
+    await nextDraw(() => app.seekToDays(jd - epochJD));
+    const toCharon = world(charon).sub(world(pluto)).normalize();
+    const miss = toCharon.angleTo(new THREE.Vector3(x, z, -y)) * 180 / Math.PI;
+    assert(miss < 2, `Charon is where Horizons puts it at JD ${jd} (off by ${miss.toFixed(2)}°)`);
+    assert(front(globe).angleTo(toCharon) < 1e-3 && front(charon).angleTo(toCharon.clone().negate()) < 1e-3,
+      `Pluto and Charon face each other at JD ${jd}`);
+  }
+
+  resetMoonClocks(state.planets);
+  let before = globe.rotation.y, turned = 0;
+  for (let frame = 1; frame <= 60; frame++) {
+    const played = config.DAYS_PER_SIM_SECOND_AT_1X / 60;
+    advanceMoonClocks(state.planets, played, 1 / 60);
+    updateRotations(state.planets, 2463000 - epochJD + frame * played);
+    turned += Math.atan2(Math.sin(globe.rotation.y - before), Math.cos(globe.rotation.y - before));
+    before = globe.rotation.y;
+  }
+  const lap = 2 * Math.PI / turned;
+  assert(Math.abs(lap - config.MIN_LOCKED_PAIR_LAP_SECONDS) < 0.1, `Pluto turns slowly enough to see (${lap.toFixed(1)} s per turn at 1×)`);
+
+  win.document.dispatchEvent(new win.KeyboardEvent("keydown", { key: "9", bubbles: true }));
+  await waitFor(() => state.selectedObject === pluto, "9 selects Pluto");
+  assert(win.document.getElementById("info-type-badge").textContent === "Dwarf planet", "Pluto's card calls it a dwarf planet");
+  win.document.getElementById("wholeSystemBtn").click();
+  await nextDraw(() => app.seekToDays(start));
 }
