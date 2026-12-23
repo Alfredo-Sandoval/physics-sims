@@ -1,6 +1,4 @@
 import * as THREE from "three";
-import * as CONSTANTS from "../core/config.js";
-import { loadTexture } from "./textures.js";
 
 /* Text label sprite --------------------------------------------------- */
 export function createTextSprite(text, options = {}) {
@@ -28,24 +26,4 @@ export function createTextSprite(text, options = {}) {
   const scale = 12; // world units
   sprite.scale.set(scale, (scale * h) / w, 1);
   return sprite;
-}
-
-/* Planet material factory --------------------------------------------- */
-export function createPlanetMaterial(filename, loader) {
-  const texture = filename ? loadTexture(filename, loader) : null;
-  const material = new THREE.MeshStandardMaterial({
-    map: texture ?? undefined,
-    color: texture ? 0xffffff : 0x888888, // grey placeholder if missing
-    roughness: CONSTANTS.PLANET_ROUGHNESS,
-    metalness: CONSTANTS.PLANET_METALNESS,
-  });
-
-  // Keep a slight emissive lift so darker albedo textures still read cleanly.
-  if (texture) {
-    material.emissiveMap = texture;
-    material.emissive = new THREE.Color(0xffffff);
-    material.emissiveIntensity = 0.018;
-  }
-
-  return material;
 }

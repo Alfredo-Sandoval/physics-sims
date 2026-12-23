@@ -4,8 +4,10 @@ import * as SceneSetup from "../rendering/scene.js";
 import * as UI from "../ui/index.js";
 import { CameraFollowController } from "../navigation/cameraFollow.js";
 import { createDetailController } from "../rendering/detail.js";
+import { createPlanetMarkers } from "../rendering/markers.js";
+import { createSunView } from "../rendering/sun.js";
 import { updatePositions, updateRotations } from "../simulation/bodyUpdates.js";
-import { updateAsteroidBelt } from "../rendering/belts/asteroidBelt.js";
+import { placeAsteroidBelt, showAsteroidRocks } from "../rendering/belts/asteroidBelt.js";
 import { updateKuiperBelt } from "../rendering/belts/kuiperBelt.js";
 import { updateJupiterTrojans } from "../rendering/belts/trojans.js";
 import { getState, getSimulationSpeed, getSimulatedDays, setSimulatedDays, getAsteroidBelt } from "../core/state.js";
@@ -13,8 +15,8 @@ import { on } from "../core/events.js";
 
 function frameBesidePanel(camera, selected) {
   const { innerWidth: width, innerHeight: height } = window;
-  const tour = document.querySelector(".learning-tools-tour:not([hidden])");
-  if ((!selected && !tour) || document.body.classList.contains("presenting")) {
+  const card = document.querySelector(".learning-tools-tour:not([hidden]), #flightCard:not([hidden])");
+  if ((!selected && !card) || document.body.classList.contains("presenting")) {
     if (camera.view?.enabled) camera.clearViewOffset();
     return;
   }
@@ -30,12 +32,14 @@ function frameBesidePanel(camera, selected) {
   }
 }
 
-export function startAnimationLoop({ scene, camera, renderer, controls, clock, planets, celestialBodies, shadowManager, performanceTuner, orbitWorker }) {
+export function startAnimationLoop({ scene, camera, renderer, controls, clock, planets, celestialBodies, shadowManager, performanceTuner }) {
   let frameId = null, rendering = false, stopped = false;
-  let lastDay = null, lastRevision = -1, lastUiUpdate = 0, kuiperBelt = null;
+  let lastDay = null, lastUiUpdate = 0, kuiperBelt = null;
   const starfield = scene.getObjectByName("starfield");
   const cameraFollow = new CameraFollowController();
   const detail = createDetailController(celestialBodies, renderer);
+  const updateMarkers = createPlanetMarkers(scene, planets);
+  const updateSun = createSunView(celestialBodies.find((body) => body.userData.type === "star"), celestialBodies);
   const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
   const listeners = new AbortController();
   const drawState = { frames: 0, lastFrameMs: 0 };
@@ -46,35 +50,28 @@ export function startAnimationLoop({ scene, camera, renderer, controls, clock, p
     clock.start();
     frameId = requestAnimationFrame(animate);
   }
-  function animate() {
+  function animate(timestamp) {
     frameId = null;
     if (stopped || document.hidden) return;
     rendering = true;
     const start = performance.now();
-    const delta = Math.min(clock.getDelta(), 0.1);
+    const delta = Math.min(clock.getDelta(timestamp), 0.1);
     const speed = getSimulationSpeed();
     if (speed !== 0) setSimulatedDays(getSimulatedDays() + delta * speed * CONSTANTS.DAYS_PER_SIM_SECOND_AT_1X);
     const days = getSimulatedDays();
-    const revision = getState().timeRevision;
-    const timeChanged = days !== lastDay || revision !== lastRevision;
+    const timeChanged = days !== lastDay;
+    // Everything is placed here, for the date being drawn. The camera moves with the
+    // followed body, so anything that lags it by a frame shakes on screen.
     if (timeChanged) {
-      if (!orbitWorker.ready || speed === 0 || revision !== lastRevision) updatePositions(planets, days);
-      if (speed !== 0) orbitWorker.updatePositions(planets, days);
+      updatePositions(planets, days);
       updateRotations(planets, days);
-      lastDay = days; lastRevision = revision;
+      getState().flightPath?.update(days);
+      lastDay = days;
     }
-    // Worker belts are date-driven. A throttled update leaves the date stale so a
-    // later frame retries, even after pausing; the call also runs belt LOD checks.
     const belt = getAsteroidBelt();
     const kuiper = kuiperBelt ??= scene.getObjectByName("KuiperBelt");
-    for (const [object, update] of [[belt, updateAsteroidBelt], [kuiper, updateKuiperBelt]]) {
-      if (!object?.visible) continue;
-      const stale = object.userData.lastRenderedDay !== days || object.userData.lastRenderedRevision !== revision;
-      if (update(object, delta, stale) && stale) {
-        object.userData.lastRenderedDay = days;
-        object.userData.lastRenderedRevision = revision;
-      }
-    }
+    if (belt) placeAsteroidBelt(belt);
+    if (kuiper?.visible) updateKuiperBelt(kuiper, delta);
     updateJupiterTrojans(scene, planets);
     cameraFollow.update(getState(), Math.max(delta, 1 / 120), reducedMotion.matches);
     const cameraChanged = controls.update();
@@ -82,17 +79,20 @@ export function startAnimationLoop({ scene, camera, renderer, controls, clock, p
     UI.updateScaleBar(getState());
     camera.updateMatrixWorld();
     SceneSetup.updateBounceLight(camera, getState().selectedObject);
-    detail.update(camera);
+    const sharpening = detail.update(camera);
+    const sunChanging = updateSun(camera, getState().selectedObject);
+    updateMarkers(camera, renderer.domElement.clientHeight);
+    if (belt) showAsteroidRocks(belt, camera, renderer.domElement.clientHeight);
     UI.updateOutlines();
     UI.updateDayCounter(days);
     const now = performance.now();
     const interval = speed !== 0 && delta > 0 ? performanceTuner?.tick(delta) ?? 33 : 0;
     if (now - lastUiUpdate >= interval || timeChanged) {
       lastUiUpdate = now;
-      UI.updateUIDisplay(speed);
       UI.updateInfoFollow(camera);
     }
-    UI.updatePlanetLabels(camera, celestialBodies);
+    const craft = getState().flightPath?.craft;
+    UI.updatePlanetLabels(camera, craft ? [...celestialBodies, craft] : celestialBodies);
     shadowManager.update(now);
     renderer.toneMappingExposure = THREE.MathUtils.clamp(
       THREE.MathUtils.mapLinear(camera.position.length(), 100, CONSTANTS.STARFIELD_RADIUS,
@@ -104,7 +104,7 @@ export function startAnimationLoop({ scene, camera, renderer, controls, clock, p
     renderer.render(scene, camera);
     drawState.frames++; drawState.lastFrameMs = performance.now() - start;
     rendering = false;
-    if (getSimulationSpeed() !== 0 || getState().frameRequested || cameraChanged) frameId = requestAnimationFrame(animate);
+    if (getSimulationSpeed() !== 0 || getState().frameRequested || cameraChanged || sunChanging || sharpening) frameId = requestAnimationFrame(animate);
   }
   const unsubscribe = on("render", wake);
   controls.addEventListener("change", wake);

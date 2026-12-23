@@ -19,6 +19,12 @@ function displayedMoonPeriod(periodDays) {
   if (!Number.isFinite(period) || period === 0 || period >= minPeriod) return periodDays;
   return Math.sign(periodDays) * minPeriod * (period / minPeriod) ** CONSTANTS.MOON_PERIOD_COMPRESSION;
 }
+// Real rotation periods, slowed evenly so surfaces stay readable, with a cap for slow turners.
+export function displayedSpinPeriod(periodDays) {
+  return Math.min(Math.abs(periodDays) * CONSTANTS.PLANET_SPIN_SLOWDOWN,
+    CONSTANTS.MAX_PLANET_SPIN_SECONDS_AT_1X * CONSTANTS.DAYS_PER_SIM_SECOND_AT_1X);
+}
+
 export function updatePositions(planets, days = getSimulatedDays()) {
   for (const group of planets) {
     const position = getPlanetPositionAU(group.userData.config, days);
@@ -30,10 +36,7 @@ export function updateRotations(planets, days = getSimulatedDays()) {
   for (const group of planets) {
     const ud = group.userData;
     const mesh = ud.planetMesh;
-    const surfacePeriod = Math.min(
-      Math.abs(ud.config.rotationPeriod) * CONSTANTS.PLANET_SPIN_SLOWDOWN,
-      CONSTANTS.MAX_PLANET_SPIN_SECONDS_AT_1X * CONSTANTS.DAYS_PER_SIM_SECOND_AT_1X
-    );
+    const surfacePeriod = displayedSpinPeriod(ud.config.rotationPeriod);
     mesh.rotation.y = angleAtDays(days, surfacePeriod, ud.rotationDirection);
     const clouds = mesh.userData.cloudMesh;
     if (clouds) clouds.rotation.y = angleAtDays(days, surfacePeriod / CONSTANTS.CLOUD_ROTATION_SPEED_MULTIPLIER, ud.rotationDirection);

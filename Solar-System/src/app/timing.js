@@ -9,8 +9,9 @@ export function createFrameTimer() {
       running = true;
       lastMs = performance.now();
     },
-    getDelta() {
-      const now = performance.now();
+    // Pass the animation frame's timestamp: it follows the screen's refresh, while the
+    // moment a callback runs varies by milliseconds and makes steady motion uneven.
+    getDelta(now = performance.now()) {
       if (!running) {
         running = true;
         lastMs = now;

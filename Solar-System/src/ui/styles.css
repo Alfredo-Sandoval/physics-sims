@@ -77,14 +77,14 @@ summary::marker { color: var(--muted-text); }
   gap: 12px;
   pointer-events: none;
 }
-#info, .learning-tools-tour, #controlSurface, #timePanel, #controls, #explorer, .learning-tools-dialog {
+#info, #flightCard, .learning-tools-tour, #controlSurface, #timePanel, #controls, #explorer, .learning-tools-dialog {
   background: var(--bg-color);
   border: 1px solid var(--border-color);
   border-radius: 15px;
   box-shadow: 0 12px 40px #0005;
   backdrop-filter: blur(20px);
 }
-#info, .learning-tools-tour, #controlSurface, #timePanel {
+#info, #flightCard, .learning-tools-tour, #controlSurface, #timePanel {
   padding: 18px;
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -93,11 +93,17 @@ summary::marker { color: var(--muted-text); }
 }
 #info { position: relative; display: none; opacity: 0; transition: opacity .18s; }
 #info.show { opacity: 1; }
-.info-close-btn, #compactInfo { position: absolute; top: 4px; width: 40px; padding: 0; border: 0; background: none; }
-.info-close-btn { right: 3px; font-size: 23px; }
+.info-close-btn, #flightClose, #compactInfo { position: absolute; top: 4px; width: 40px; padding: 0; border: 0; background: none; }
+.info-close-btn, #flightClose { right: 3px; font-size: 23px; }
 #compactInfo { right: 43px; }
 #compactInfo[aria-expanded=false] svg { transform: rotate(180deg); }
-#info-title { font-size: clamp(25px, 2vw, 30px); line-height: 1.1; margin: 0 66px 4px 0; }
+#info-title, #flight-title { font-size: clamp(25px, 2vw, 30px); line-height: 1.1; margin: 0 66px 4px 0; }
+#flightCard { position: relative; flex: 0 1 auto; min-height: 0; }
+#flightCard:focus { outline: none; }
+#flightProgress { display: block; width: 100%; height: 28px; margin: 0; }
+#flightStops { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+#flightStops button { flex: 1 1 auto; min-height: 34px; padding: 0 9px; font-size: 13px; }
+#flightCard .control-hint { margin-top: 12px; }
 .info-type-badge { text-transform: capitalize; color: var(--muted-text); }
 .info-quick-stats { display: grid; gap: 6px; margin-block: 15px; font-variant-numeric: tabular-nums; }
 .quick-stat, .info-content p { display: flex; justify-content: space-between; gap: 8px; margin: 0; }
@@ -159,7 +165,7 @@ summary::marker { color: var(--muted-text); }
   pointer-events: none;
 }
 #simMetadata > span { white-space: nowrap; }
-#simMetadata > span + span::before { content: "·"; margin: 0 7px; }
+#simMetadata > span:not([hidden]) ~ span::before { content: "·"; margin: 0 7px; }
 #propagationMode[data-mode=kepler] { color: var(--highlight-color); }
 #controls { display: flex; align-items: center; gap: 13px; padding: 8px 18px; font-size: 17px; }
 #reversePlaybackBtn { border: 0; background: none; padding: 0; width: 36px; }
@@ -179,7 +185,7 @@ summary::marker { color: var(--muted-text); }
 #togglePlaybackBtn .play { fill: currentColor; }
 #togglePlaybackBtn[aria-pressed=true] .play, #togglePlaybackBtn[aria-pressed=false] .pause { display: none; }
 #speedSlider { width: clamp(124px, 15vw, 240px); margin: 0 4px; height: 28px; }
-#speedValue { min-width: 3em; text-align: center; }
+#speedValue { min-width: 5.2em; text-align: center; white-space: nowrap; }
 #datePickerContainer { border-left: 1px solid var(--border-color); padding-left: 17px; }
 #datePickerContainer summary { list-style: none; min-width: 138px; padding: 4px 0; }
 #datePickerContainer summary::-webkit-details-marker { display: none; }
@@ -211,6 +217,27 @@ summary::marker { color: var(--muted-text); }
 #explorer::backdrop { background: #020204ab; }
 #explorer form { display: flex; justify-content: space-between; align-items: center; font-size: 18px; }
 #explorer form button { width: 40px; }
+/* The belt graph: axes over the canvas, where the asteroids themselves are the bars. */
+#beltGraph { width: 100vw; height: 100dvh; max-width: none; max-height: none; padding: 0; border: 0; overflow: hidden; background: none; color: var(--text-color); touch-action: none; }
+#beltGraph::backdrop { background: none; }
+#beltIntro { position: absolute; top: var(--top); left: var(--edge); width: min(860px, 100vw - 2 * var(--edge)); }
+#beltIntro h2 { font-size: clamp(22px, 2vw, 30px); line-height: 1.15; min-height: 42px; margin: 0 150px 8px 0; }
+#beltIntro p { margin: 0; color: var(--muted-text); }
+#beltGraph form { position: absolute; top: var(--top); right: var(--edge); }
+#beltFooter { position: absolute; inset: auto var(--edge) var(--bottom); display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 24px; font-variant-numeric: tabular-nums; }
+.belt-key { color: var(--muted-text); }
+.belt-key i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin: 0 5px 0 12px; }
+.belt-key .stony { background: #d9b48a; }
+.belt-key .dark { background: #a8a39c; }
+#beltAxes { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+#beltAxes path { fill: none; stroke: #ffffff59; }
+#beltAxes .gap { stroke: var(--highlight-color); stroke-dasharray: 3 5; }
+#beltAxes .kept { stroke: #8ae4d5; stroke-dasharray: 3 5; }
+#beltAxes text { fill: var(--muted-text); font-size: 13px; text-anchor: middle; }
+#beltAxes .ratio { fill: var(--text-color); font-size: 15px; font-weight: 600; }
+#beltAxes, #beltFooter { opacity: 0; transition: opacity .8s; }
+#beltGraph.landed :is(#beltAxes, #beltFooter) { opacity: 1; }
+body.belt-graph > :not(canvas, #main, #beltGraph), body.belt-graph #main > :not(#beltGraph) { opacity: 0 !important; }
 #explorer select, #sample { display: block; width: 100%; margin: 12px 0; min-width: 0; }
 #plot { width: 100%; max-height: 40dvh; background: #090a0d; border-radius: 10px; }
 #plotReadout { display: block; margin-top: 10px; color: var(--highlight-color); font: 13px/1.6 var(--font-mono); }
@@ -256,6 +283,7 @@ body.focus-mode #info {
   text-shadow: 0 1px 3px #000;
   cursor: pointer;
   pointer-events: auto;
+  touch-action: none;
   appearance: none;
   transition: opacity .2s ease, background .14s ease, border-color .14s ease;
 }
@@ -391,7 +419,7 @@ body.focus-mode #info {
 body.focus-mode :is(#timeline, #searchBar, #metadataDock, #scaleBar, #simTools, #cameraBar):not(:focus-within, :hover) { opacity: .35; }
 @media (max-width: 1100px) {
   #inspectionDock { width: 296px; font-size: 14px; }
-  #info, .learning-tools-tour { padding: 14px; }
+  #info, #flightCard, .learning-tools-tour { padding: 14px; }
   #timeline { bottom: calc(var(--bottom) + 48px); }
   #scaleBar { left: 50%; transform: translateX(-50%); }
 }
@@ -419,14 +447,15 @@ body.focus-mode :is(#timeline, #searchBar, #metadataDock, #scaleBar, #simTools, 
     width: min(410px, 100vw - 2 * var(--edge));
     max-height: min(34dvh, 100dvh - var(--bottom) - var(--top) - 230px);
   }
-  #info { padding: 12px 15px; }
-  #info-title { font-size: 21px; margin: 0; }
+  #info, #flightCard { padding: 12px 15px; }
+  #info-title, #flight-title { font-size: 21px; margin: 0; }
+  #flightCard .control-hint { display: none; }
   .info-header { display: flex; flex-wrap: wrap; padding-right: 68px; gap: 0 10px; align-items: baseline; }
   .info-quick-stats { gap: 2px; margin: 9px 0; }
   .info-actions { margin-top: 8px; }
   #info-technical > summary { padding-block: 8px; }
-  #inspectionDock:has(.learning-tools-tour:not([hidden])) #info { display: none !important; }
-  #inspectionDock:has(#bodySummary:not([hidden]) #info-technical[open]) { max-height: calc(100dvh - var(--bottom) - var(--top) - 225px); }
+  #inspectionDock:has(.learning-tools-tour:not([hidden]), #flightCard:not([hidden])) #info { display: none !important; }
+  #inspectionDock:has(#bodySummary:not([hidden]) #info-technical[open]), #inspectionDock:has(#flightCard:not([hidden])) { max-height: calc(100dvh - var(--bottom) - var(--top) - 225px); }
   #timePanel { left: 0; right: auto; max-height: calc(100dvh - 250px); }
   #timePanel input, select { font-size: 16px; }
   #menuToggle { padding-inline: 10px; gap: 6px; }
@@ -442,6 +471,7 @@ body.focus-mode :is(#timeline, #searchBar, #metadataDock, #scaleBar, #simTools, 
 }
 @media (max-height: 580px) and (orientation: landscape) {
   #inspectionDock { top: calc(var(--top) + 48px); width: min(40vw, 310px); max-height: calc(100dvh - 153px); bottom: auto; }
+  #inspectionDock:has(#info-technical[open], #flightCard:not([hidden])) { max-height: calc(100dvh - 153px); }
   .info-actions button { gap: 5px; padding-inline: 3px; font-size: 13px; }
   .info-actions button svg, #menuToggle svg { display: none; }
   #cameraBar { gap: 4px; }

@@ -26,15 +26,16 @@ export function initBodyDetails(onClose) {
   coolFactsSection = document.getElementById("cool-facts-section");
 }
 
+const orbitsSun = (obj) => ["planet", "asteroid"].includes(obj?.userData?.type);
 function getCurrentHeliocentricDistanceAU(obj) {
-  if (!obj || obj.userData?.type !== "planet") return null;
+  if (!orbitsSun(obj)) return null;
   obj.getWorldPosition(currentDistanceTempVec);
   const distance = currentDistanceTempVec.length() / CONSTANTS.ORBIT_SCALE_FACTOR;
   return Number.isFinite(distance) ? distance : null;
 }
 
 function updatePlanetDistanceReadout(obj) {
-  if (obj?.userData?.type !== "planet") return;
+  if (!orbitsSun(obj)) return;
   const distanceText = formatAstronomicalUnits(getCurrentHeliocentricDistanceAU(obj));
   if (infoDistance && infoDistance.textContent !== distanceText) infoDistance.textContent = distanceText;
   const row = document.getElementById("info-current-distance");
@@ -76,7 +77,7 @@ export function displayObjectInfo(obj) {
 
   // Update title and badge
   infoTitle.textContent = ud.name || "Unknown";
-  infoTypeBadge.textContent = ud.type || "Unknown";
+  infoTypeBadge.textContent = cfg.classification || ud.type || "Unknown";
   infoTypeBadge.className = `info-type-badge ${ud.type}`;
 
   const distanceLabel = document.getElementById("info-distance-label");
@@ -97,6 +98,12 @@ export function displayObjectInfo(obj) {
     periodLabel.textContent = "Kepler year estimate";
     infoBodyType.textContent = formatMeasurement(cfg.info?.orbitalPeriod, "days");
     populatePlanetInfo(cfg, obj);
+  } else if (ud.type === "asteroid") {
+    distanceLabel.textContent = "Current distance from Sun";
+    infoDistance.textContent = formatAstronomicalUnits(getCurrentHeliocentricDistanceAU(obj));
+    periodLabel.textContent = "Orbital period";
+    infoBodyType.textContent = formatMeasurement(cfg.info.orbitalPeriod, "days");
+    populateAsteroidInfo(cfg, obj);
   } else if (ud.type === "moon") {
     distanceLabel.textContent = `Orbit size from ${ud.parentPlanetName}`;
     infoDistance.textContent = formatMeasurement(cfg.orbitRadiusKm, "km", 0);
@@ -221,6 +228,22 @@ function populatePlanetInfo(cfg, obj) {
   ]);
 
   populateDetailedData(info, { bodyType: "planet", config: cfg });
+}
+
+function populateAsteroidInfo(cfg, obj) {
+  renderInfoSection(infoPhysical, [
+    { label: "Diameter", value: formatMeasurement(cfg.actualRadius * 2 * CONSTANTS.EARTH_RADIUS_KM, "km", 0) },
+    // JPL has neither of these for Hygiea.
+    cfg.axesKm && { label: "Dimensions", value: `${cfg.axesKm.map((km) => formatFiniteNumber(km, 0)).join(" × ")} km` },
+    cfg.info.densityGcm3 && { label: "Density", value: formatMeasurement(cfg.info.densityGcm3, "g/cm³", 2) },
+  ].filter(Boolean));
+  renderInfoSection(infoOrbital, [
+    { label: "Current Distance from Sun", value: formatAstronomicalUnits(getCurrentHeliocentricDistanceAU(obj)), valueId: "info-current-distance" },
+    { label: "Semi-major Axis", value: formatAstronomicalUnits(cfg.orbitRadiusAU) },
+    { label: "Orbital Eccentricity", value: formatFiniteNumber(cfg.info.orbitalEccentricity, 4) },
+    { label: "Sidereal Rotation Period", value: formatMeasurement(cfg.rotationPeriod * 24, "hours") },
+  ]);
+  populateDetailedData(cfg.info, { bodyType: "asteroid", config: cfg });
 }
 
 function populateMoonInfo(ud) {

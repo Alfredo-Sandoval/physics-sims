@@ -48,6 +48,7 @@ local/
 dev/
 serve.bat
 serve.py
+!/serve.py
 debug.html
 debug-*.html
 test-*.html

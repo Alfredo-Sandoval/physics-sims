@@ -29,7 +29,7 @@ and pick a scene. The collection runs without a build step.
 ```bash
 git clone https://github.com/Alfredo-Sandoval/physics-sims.git
 cd physics-sims
-python3 -m http.server 8888
+python3 serve.py
 ```
 
 Open <http://localhost:8888/> for the launcher. Each scene also has its own URL,
@@ -132,7 +132,7 @@ A finite step limit bounds the work near the critical curve.
 | Blank page, with module or CORS errors in the console | The page was opened from disk. Serve the folder as in [Quick start](#quick-start). |
 | Scene never finishes loading | Check the browser console and make sure the server includes the shared folder and Solar System textures. |
 | Black canvas or a WebGL error | WebGL 2 is unavailable. Turn on hardware acceleration in your browser settings; `chrome://gpu` shows its status in Chrome. |
-| `Address already in use` | Port 8888 is taken. Run `python3 -m http.server 8000` and open that port instead. |
+| `Address already in use` | Port 8888 is taken. Run `python3 serve.py 8000` and open that port instead. |
 
 ## Development
 
@@ -160,8 +160,9 @@ project folder.
 | Ephemeris parser | `uv run --python 3.12 --with hypothesis tests/test_ephemeris_properties.py` | Property-based tests of the JavaScript ephemeris parser |
 | Dynamics | `node tests/orbit.test.mjs` | Two-body orbits, launch, precession, inspiral and pause |
 | Kerr probe | `node tests/kerr.test.mjs` | Capture boundaries, radial invariant and disk crossings |
+| Resolution scaling | `node tests/resolution.test.mjs` | Full sharpness on displays capped at 30 fps, and lower resolution on slow devices |
 | View links | `uv run --python 3.12 --with hypothesis tests/test_view_properties.py` | Round trips and malformed inputs |
-| All three scenes | `uv run --python 3.12 --with playwright tests/run_scene_tests.py` | Local loading, interaction, shader capture boundaries, view restoration, presentation, downloads and launcher |
+| All three scenes | `uv run --python 3.12 --with playwright tests/run_scene_tests.py` | Local loading, interaction, shader capture boundaries, Gargantua's film look and shots, view restoration, presentation, downloads and launcher |
 | Gargantua | `cd gargantua && npm ci && npm test` | Smoke checks, then a production build |
 
 The browser suite needs Chromium for Playwright once:
@@ -187,7 +188,7 @@ physics-sims/
 
 - [Three.js](https://threejs.org/) for rendering
 - Planet ephemerides from [JPL Horizons](https://ssd.jpl.nasa.gov/horizons/);
-  named asteroid orbits from the JPL Small-Body Database
+  asteroid orbits from the JPL Small-Body Database
 - Moon texture (LRO LROC mosaic) and the Deep Star Maps 2020 sky from
   [NASA's Scientific Visualization Studio](https://svs.gsfc.nasa.gov/) (public
   domain). Titan, Titania, Umbriel, and Triton reuse other moons' maps until

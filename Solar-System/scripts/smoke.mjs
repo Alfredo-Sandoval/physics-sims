@@ -65,6 +65,10 @@ const requiredDomIds = [
   "scaleIndicator",
   "ephemerisSource",
   "ephemerisRange",
+  "clockTime",
+  "flightCard",
+  "flightProgress",
+  "flightStops",
 ];
 
 const planetFields = {
@@ -206,6 +210,13 @@ async function fileExists(filePath) {
   }
 }
 
+function addSurfaceMapRefs(refs, owner, body) {
+  for (const [kind, file] of Object.entries(body?.surfaceMaps ?? {})) {
+    check(["normal", "night", "water"].includes(kind), `${owner} has an unknown surface map '${kind}'`);
+    addTextureRef(refs, `${owner} ${kind} map`, file);
+  }
+}
+
 function addTextureRef(refs, owner, textureUrl, textureNote, allowReuseWithoutNote = false) {
   if (typeof textureUrl !== "string" || textureUrl.trim() === "") return;
   refs.push({
@@ -226,18 +237,21 @@ function listTrackedTextures() {
   }
 }
 
-// Bodies load 1024 px WebP copies built by scripts/build_textures.py; the sky loads its original.
-const FULL_SIZE_TEXTURES = new Set(["starmap_2020_4k.jpg"]);
-const scaledCopyPath = (normalized) => `1024/${normalized.replace(/\.[^./]+$/, ".webp")}`;
+// Bodies load WebP copies built by scripts/build_textures.py: 1024 px first, and 4096 px up
+// close when the original is larger. The sky and the detail/ maps only load at full size.
+const loadsFullSize = (normalized) => normalized === "starmap_2020_4k.jpg" || normalized.startsWith("detail/");
+const scaledCopyPath = (normalized, size) => `${size}/${normalized.replace(/\.[^./]+$/, ".webp")}`;
 
 async function validateScaledCopy(ref, normalized, tracked, sizes, hashes) {
   const fix = "run scripts/build_textures.py";
-  const copy = scaledCopyPath(normalized);
-  const exists = await fileExists(path.join(texturesDir, copy));
-  check(exists && Array.isArray(sizes[normalized]),
-    `${ref.owner} texture '${normalized}' has no 1024 px copy; ${fix}`);
-  check(!exists || !tracked || tracked.has(copy), `${ref.owner} texture copy '${copy}' is not tracked by git (git add it)`);
-  if (!exists || !hashes[normalized]) return;
+  check(Array.isArray(sizes[normalized]), `${ref.owner} texture '${normalized}' has no recorded size; ${fix}`);
+  for (const size of Math.max(...(sizes[normalized] ?? [0])) > 4096 ? [1024, 4096] : [1024]) {
+    const copy = scaledCopyPath(normalized, size);
+    const exists = await fileExists(path.join(texturesDir, copy));
+    check(exists, `${ref.owner} texture '${normalized}' has no ${size} px copy; ${fix}`);
+    check(!exists || !tracked || tracked.has(copy), `${ref.owner} texture copy '${copy}' is not tracked by git (git add it)`);
+  }
+  if (!hashes[normalized]) return;
   const digest = createHash("sha256").update(await readFile(path.join(texturesDir, normalized))).digest("hex");
   check(digest.startsWith(hashes[normalized]), `${ref.owner} texture '${normalized}' changed since its copy was built; ${fix}`);
 }
@@ -264,7 +278,7 @@ async function validateTextures(textureRefs) {
     check(exists || hasNote, `${ref.owner} texture '${normalized}' is missing and needs textureNote`);
     check(!exists || !tracked || tracked.has(normalized),
       `${ref.owner} texture '${normalized}' exists locally but is not tracked by git (git add it)`);
-    if (exists && !FULL_SIZE_TEXTURES.has(normalized)) {
+    if (exists && !loadsFullSize(normalized)) {
       await validateScaledCopy(ref, normalized, tracked, sizes, hashes);
     }
 
@@ -373,6 +387,7 @@ async function main() {
       check(!bodyNames.has(planetName), `duplicate body name '${planetName}'`);
       bodyNames.add(planetName);
       addTextureRef(textureRefs, planetName, planet?.textureUrl, planet?.textureNote);
+      addSurfaceMapRefs(textureRefs, planetName, planet);
       addTextureRef(
         textureRefs,
         `${planetName} cloud layer`,
@@ -386,8 +401,7 @@ async function main() {
           textureRefs,
           `${planetName} rings`,
           planet.rings.textureUrl,
-          planet.rings.textureNote,
-          true
+          planet.rings.textureNote
         );
       }
 
@@ -398,6 +412,7 @@ async function main() {
         check(!bodyNames.has(moonName), `duplicate body name '${moonName}'`);
         bodyNames.add(moonName);
         addTextureRef(textureRefs, moonName, moon?.textureUrl, moon?.textureNote);
+        addSurfaceMapRefs(textureRefs, moonName, moon);
       }
     }
   }

@@ -198,7 +198,7 @@ async function runSolarSystemSmoke() {
   tour.nextTourStop();
   assert(state.systemView && state.selectedObject === earth, "Moon lesson frames the whole Earth system");
   tour.nextTourStop();
-  await waitFor(() => state.asteroidBelt.userData.impostor.visible, "belt highlight is visible from ecliptic north");
+  await waitFor(() => state.asteroidBelt.visible && state.asteroidBelt.userData.highlighted, "belt highlight is visible from ecliptic north");
   tour.startTour(6);
   assert(doc.querySelectorAll(".tour-figure circle").length === 2, "the last stop compares two diameters directly");
   tour.endTour();
@@ -224,7 +224,7 @@ async function runSolarSystemSmoke() {
 
   const mobileFrame = document.createElement("iframe");
   mobileFrame.title = "Solar System mobile app under test";
-  mobileFrame.src = "../Solar-System/?worker=off";
+  mobileFrame.src = "../Solar-System/";
   mobileFrame.style.width = "390px";
   mobileFrame.style.maxWidth = "none";
   mobileFrame.style.height = "844px";
@@ -286,8 +286,8 @@ async function runSolarSystemSmoke() {
   const fallbackEarth = mobileState.getPlanets().find((body) => body.userData.name === "Earth");
   const initialPosition = fallbackEarth.position.clone();
   await waitFor(() => fallbackEarth.position.distanceTo(initialPosition) > 0.01,
-    "main-thread fallback advances planet positions");
-  assert(true, "main-thread fallback advances planet positions");
+    "planet positions advance on mobile");
+  assert(true, "planet positions advance on mobile");
 
   const application = await mobileWin.eval('import("/Solar-System/src/app/application.js")');
   application.cleanup();
@@ -297,7 +297,6 @@ async function runSolarSystemSmoke() {
   assert(mobileState.getSimulatedDays() === 0 && mobileState.getScene() === null,
     "cleanup stops frame updates and clears shared state");
 
-  mobileWin.history.replaceState(null, "", "?worker=on");
   await application.init();
   assert(mobileDoc.querySelectorAll("canvas").length === 1 && mobileState.getPlanets().length === 8,
     "restart creates one renderer and one planet catalog");
@@ -306,7 +305,7 @@ async function runSolarSystemSmoke() {
   mobileWin.dispatchEvent(new mobileWin.KeyboardEvent("keydown", { key: " ", bubbles: true }));
   assert(mobileState.getSimulationSpeed() === 1, "restart binds keyboard playback once");
   const restartedEarth = mobileState.getPlanets().find((body) => body.userData.name === "Earth");
-  await waitFor(() => restartedEarth.position.length() > 0, "restarted worker supplies planet positions");
+  await waitFor(() => restartedEarth.position.length() > 0, "the restarted scene places its planets");
   const restartedPosition = restartedEarth.position.clone();
   await waitFor(() => restartedEarth.position.distanceTo(restartedPosition) > 0.01,
     "restarted simulation continues moving");

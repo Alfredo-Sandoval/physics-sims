@@ -1,4 +1,7 @@
-import { checkRotation, checkOrientation, checkKeyboard, checkRendering, checkInspectionLabel } from "./solar-system.regressions.js";
+import {
+  checkRotation, checkOrientation, checkKeyboard, checkBeltGraph, checkNamedAsteroids, checkRendering, checkInspectionLabel,
+  checkSystemGeometry, checkLabelPlacement, checkSpeedControl, checkCloseUpMaps,
+} from "./solar-system.regressions.js";
 
 export async function runBehaviorChecks(win, { assert, wait, waitFor }) {
   const doc = win.document;
@@ -71,6 +74,11 @@ export async function runBehaviorChecks(win, { assert, wait, waitFor }) {
   playback.applySimulationSpeed(0);
   await checkKeyboard(win, { assert, waitFor, app, playback, state });
   await checkRendering(win, { assert, waitFor, nextDraw, app, playback, state, config });
+  await checkNamedAsteroids(win, { assert, waitFor, app, playback, state });
+  await checkBeltGraph(win, { assert, waitFor, nextDraw, state });
+  await checkSystemGeometry(win, { assert, nextDraw, app, state });
+  await checkLabelPlacement(win, { assert, wait, nextDraw, app, state });
+  await checkSpeedControl(win, { assert, nextDraw, app, playback, config });
   playback.applySimulationSpeed(-1);
   playback.applySimulationSpeed(0);
 
@@ -91,7 +99,7 @@ export async function runBehaviorChecks(win, { assert, wait, waitFor }) {
     const expected = days === referenceDays ? referenceSample : solver.getPlanetPositionAU(earth.userData.config, days);
     assert(Math.max(Math.abs(actual[0] - expected.x * 100), Math.abs(actual[1] - expected.z * 100), Math.abs(actual[2] + expected.y * 100)) < 1e-9,
       days === referenceDays ? "worker returns the recorded Horizons sample inside coverage" :
-        "worker transfers the Kepler position correctly outside ephemeris coverage");
+        "worker transfers the fallback position correctly outside ephemeris coverage");
   }
   worker.terminate();
 
@@ -137,9 +145,12 @@ export async function runBehaviorChecks(win, { assert, wait, waitFor }) {
   state.controls.update();
   await waitFor(() => earth.userData.planetMesh.userData.detailLevel === "high", "zooming in increases geometry detail");
   assert(true, "close inspection uses detailed geometry");
+  const { cloudMesh, atmosphereMesh } = earth.userData.planetMesh.userData;
+  assert([cloudMesh, atmosphereMesh].every((shell) => shell.geometry.parameters.widthSegments ===
+    earth.userData.planetMesh.geometry.parameters.widthSegments), "cloud and atmosphere edges are as smooth as the globe");
   await checkInspectionLabel(win, earth, state, { assert, waitFor });
   if (earth.userData.planetMesh.material.map.userData.originalSize > 1024) {
-    await waitFor(() => earth.userData.planetMesh.material.map.userData.maxSize === 2048,
+    await waitFor(() => earth.userData.planetMesh.material.map.userData.maxSize === 4096,
       "close inspection promotes the texture");
     assert(true, "close inspection uses a sharper source texture");
   }
@@ -165,6 +176,7 @@ export async function runBehaviorChecks(win, { assert, wait, waitFor }) {
   await waitFor(() => earth.userData.planetMesh.userData.detailLevel === "low", "distant Earth uses reduced geometry");
   assert(true, "zooming out reduces geometry detail");
   assert(moonPaths.every((path) => !path.visible), "the system overview hides moon paths");
+  await checkCloseUpMaps(win, { assert, waitFor, nextDraw, ui, state, body: earth });
 
   await wait(900);
   const idleStart = renderer.userData.drawState.frames;

@@ -4,11 +4,7 @@ let random = createRandom("createKuiperBelt");
 import * as THREE from "three";
 import * as CONSTANTS from "../../core/config.js";
 import { getSimulatedDays } from "../../core/state.js";
-import {
-  registerWorkerBelt,
-  requestWorkerBeltUpdate,
-  unregisterWorkerBelt,
-} from "../../simulation/beltWorkerClient.js";
+import { beltPosition, createBeltOrbits } from "../../simulation/beltOrbits.js";
 
 const TWO_PI = Math.PI * 2;
 
@@ -235,7 +231,7 @@ export function createKuiperBelt(scene, loader) {
     inst.receiveShadow = false;
     inst.frustumCulled = CONSTANTS.ENABLE_FRUSTUM_CULLING; // Use frustum culling for performance
 
-    const workerInstances = [];
+    const instances = [];
 
     for (let i = 0; i < count; i++) {
       const orbitalParams = generateOrbitalParams();
@@ -260,7 +256,7 @@ export function createKuiperBelt(scene, loader) {
       color.setScalar(random.range(0.85, 1.15));
       inst.setColorAt(i, color);
 
-      workerInstances.push({
+      instances.push({
         orbitalParams,
         rotation: [rotation.x, rotation.y, rotation.z],
         rotationSpeed: [
@@ -276,23 +272,7 @@ export function createKuiperBelt(scene, loader) {
     if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
     belt.add(inst);
 
-    const beltId = `kuiper-${inst.uuid}`;
-
-    registerWorkerBelt({
-      beltId,
-      orbitScaleFactor: CONSTANTS.ORBIT_SCALE_FACTOR,
-      instances: workerInstances,
-      onMatrices: (matrixArray) => {
-        inst.instanceMatrix.array.set(matrixArray);
-        inst.instanceMatrix.needsUpdate = true;
-      },
-    });
-
-    kboData.push({
-      mesh: inst,
-      beltId,
-      count,
-    });
+    kboData.push({ mesh: inst, update: createBeltOrbits(inst, instances) });
 
     totalInstances += count;
   });
@@ -304,16 +284,6 @@ export function createKuiperBelt(scene, loader) {
   belt.userData.kboData = kboData;
   belt.userData.namedKBObjects = namedKBObjects;
   belt.userData.materials = materials;
-  const previousDispose =
-    typeof belt.userData.dispose === "function" ? belt.userData.dispose.bind(belt.userData) : null;
-  belt.userData.dispose = () => {
-    if (previousDispose) {
-      previousDispose();
-    }
-    cleanupKuiperBelt(belt);
-  };
-  belt.userData.cleanup = belt.userData.dispose;
-
   console.log(`[KuiperBelt] Created ${belt.children.length} groups`);
   console.log(`[KuiperBelt] Named objects: ${namedKBObjects.length}`);
   console.log(`[KuiperBelt] Total instances: ${totalInstances}`);
@@ -412,88 +382,13 @@ function createNamedKBObjects(scene, belt) {
   return namedKBObjects;
 }
 
-// Returns true once the current date has been requested; nothing changes unless time did.
-export function updateKuiperBelt(belt, deltaTime, timeChanged = true) {
-  if (!belt || !belt.userData) return true;
-  if (belt.visible === false || !timeChanged) return true;
-
-  const kboData = belt.userData.kboData;
-  const namedKBObjects = belt.userData.namedKBObjects;
-  const simulatedDays = getSimulatedDays() || 0;
-
-  if (!kboData) return true;
-
-  kboData.forEach((group) => {
-    const { mesh, beltId } = group;
-    mesh.visible = true;
-    requestWorkerBeltUpdate(beltId, simulatedDays, deltaTime);
-  });
-
-  // Update named KBOs
-  if (namedKBObjects) {
-    namedKBObjects.forEach((kbo) => {
-      kbo.visible = true;
-      const params = kbo.userData.orbitalParams;
-      if (!params) return;
-
-      const { a, e, i, Omega, omega, M0, T } = params;
-      const n = TWO_PI / T;
-      const M = normalizeAngle(M0 + n * simulatedDays);
-
-      let E = M;
-      for (let iter = 0; iter < 5; iter++) {
-        E = M + e * Math.sin(E);
-      }
-
-      const nu =
-        2 * Math.atan2(Math.sqrt(1 + e) * Math.sin(E / 2), Math.sqrt(1 - e) * Math.cos(E / 2));
-
-      const r = a * (1 - e * Math.cos(E));
-      const x_orb = r * Math.cos(nu);
-      const y_orb = r * Math.sin(nu);
-
-      const cos_w = Math.cos(omega);
-      const sin_w = Math.sin(omega);
-      const x_peri = x_orb * cos_w - y_orb * sin_w;
-      const y_peri = x_orb * sin_w + y_orb * cos_w;
-
-      const cos_i = Math.cos(i);
-      const sin_i = Math.sin(i);
-      const x_incl = x_peri;
-      const y_incl = y_peri * cos_i;
-      const z_incl = y_peri * sin_i;
-
-      const cos_O = Math.cos(Omega);
-      const sin_O = Math.sin(Omega);
-      // Ecliptic → scene: (x, y, z) → (x, z, −y), as in simulation/frames.js.
-      const x = x_incl * cos_O - y_incl * sin_O;
-      const z = -(x_incl * sin_O + y_incl * cos_O);
-      const y = z_incl;
-
-      kbo.position.set(
-        x * CONSTANTS.ORBIT_SCALE_FACTOR,
-        y * CONSTANTS.ORBIT_SCALE_FACTOR,
-        z * CONSTANTS.ORBIT_SCALE_FACTOR
-      );
-
-      // Very slow rotation for distant objects
-      kbo.rotation.y += 0.0005 * deltaTime;
-    });
+export function updateKuiperBelt(belt, deltaTime) {
+  const days = getSimulatedDays();
+  if (belt.userData.drawnDay === days) return;
+  belt.userData.drawnDay = days;
+  for (const { update } of belt.userData.kboData) update(days);
+  for (const body of belt.userData.namedKBObjects) {
+    body.position.copy(beltPosition(body.userData.orbitalParams, days));
+    body.rotation.y += 0.0005 * deltaTime;
   }
-  return true;
-}
-
-function unregisterKuiperBelts(kboData) {
-  if (!Array.isArray(kboData)) return;
-  kboData.forEach((group) => {
-    if (group?.beltId) {
-      unregisterWorkerBelt(group.beltId);
-    }
-  });
-}
-
-export function cleanupKuiperBelt(belt) {
-  if (!belt?.userData || belt.userData.workerBeltsReleased) return;
-  unregisterKuiperBelts(belt.userData.kboData);
-  belt.userData.workerBeltsReleased = true;
 }

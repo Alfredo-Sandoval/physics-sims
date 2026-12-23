@@ -170,6 +170,7 @@ export async function checkKeyboard(win, { assert, waitFor, app, playback, state
   assert(selectedName() === "Neptune", "Top-Down keeps the selected body, as the outer-planets tour stop needs");
   const neptune = state.planets.find((body) => body.userData.name === "Neptune");
   const THREE = await win.eval('import("three")');
+  state.camera.updateMatrixWorld(); // the projection otherwise uses the last drawn view
   const onScreen = neptune.getWorldPosition(new THREE.Vector3()).project(state.camera);
   assert(Math.abs(onScreen.x) < 1 && Math.abs(onScreen.y) < 1, "Top-Down frames the selected body");
   press("Escape");
@@ -217,20 +218,75 @@ export async function checkRendering(win, { assert, waitFor, nextDraw, app, play
   assert(state.controls.maxDistance + 50 * config.ORBIT_SCALE_FACTOR <= state.camera.far,
     "the farthest zoom keeps the Kuiper belt inside the far plane");
 
-  // A throttled belt request must leave the date pending so a later paused frame retries.
-  const { updateAsteroidBelt } = await win.eval('import("/Solar-System/src/rendering/belts/asteroidBelt.js")');
+  // Anything placed for another date than the camera shakes beside a followed planet.
+  const { getPlanetPositionAU } = await win.eval('import("/Solar-System/src/simulation/positions.js")');
+  const { beltPosition } = await win.eval('import("/Solar-System/src/simulation/beltOrbits.js")');
   const asteroidBelt = app.getAsteroidBelt();
-  const wasVisible = asteroidBelt.visible;
-  const savedCamera = state.camera.position.clone();
+  const [dots] = asteroidBelt.children;
+  const { asteroids, named: [ceres] } = asteroidBelt.userData;
+  // Switched on; a hidden belt is not updated.
+  const wasVisible = asteroidBelt.visible, savedCamera = state.camera.position.clone();
   asteroidBelt.visible = true;
-  state.camera.position.set(0, 200, 200);
-  updateAsteroidBelt(asteroidBelt, 0, false);
-  asteroidBelt.userData.lastUpdateMs = win.performance.now();
-  assert(updateAsteroidBelt(asteroidBelt, 0, true) === false, "a throttled belt update reports its date as pending");
+  state.camera.position.copy(beltPosition(asteroids[0], app.getSimulatedDays())).add(new THREE.Vector3(0, 20, 20));
+  const mars = state.planets.find((body) => body.userData.name === "Mars");
+  const orbit = { a: 1, e: 0, i: 0, Omega: 0, omega: 0, M0: 0, T: 4 };
+  assert(beltPosition(orbit, 0).distanceTo(new THREE.Vector3(100, 0, 0)) < 1e-9 &&
+    beltPosition(orbit, 1).distanceTo(new THREE.Vector3(0, 0, -100)) < 1e-9, "belt bodies orbit counterclockwise on their period");
+  const render = state.renderer.render;
+  const late = [];
+  let drawn = 0;
+  state.renderer.render = function (scene, camera) {
+    render.call(state.renderer, scene, camera);
+    if (scene !== state.scene) return;
+    drawn++;
+    const days = app.getSimulatedDays();
+    const { x, y, z } = getPlanetPositionAU(mars.userData.config, days);
+    if (mars.position.distanceTo(new THREE.Vector3(x, z, -y).multiplyScalar(100)) > 1e-6) late.push("Mars");
+    if (asteroidBelt.userData.drawnDay !== days) late.push("asteroids");
+    if (ceres.position.distanceTo(beltPosition(asteroids[0], days)) > 1e-6) late.push("Ceres");
+  };
+  try {
+    playback.applySimulationSpeed(1);
+    await waitFor(() => drawn > 20, "playback draws frames");
+  } finally {
+    playback.applySimulationSpeed(0);
+    state.renderer.render = render;
+  }
+  assert(!late.length, `every drawn frame places planets and asteroids at its own date (${[...new Set(late)].join(", ") || "none"} late in ${drawn} frames)`);
+  asteroidBelt.visible = false;
   await nextDraw(() => app.seekToDays(app.getSimulatedDays() + 3));
-  await waitFor(() => asteroidBelt.userData.lastRenderedDay === app.getSimulatedDays(),
-    "a paused belt catches up to the paused date");
-  assert(true, "pausing never leaves the asteroid belt on an older date");
+  asteroidBelt.visible = true;
+  await nextDraw(() => state.controls.dispatchEvent({ type: "change" }));
+  assert(asteroidBelt.userData.drawnDay === app.getSimulatedDays(), "a belt shown again while paused is on the paused date");
+
+  // The dots' orbits are solved on the GPU, so look for one where the solver puts it.
+  const small = asteroids.at(-1), place = beltPosition(small, app.getSimulatedDays());
+  const savedTarget = state.controls.target.clone();
+  state.controls.target.copy(place);
+  state.camera.position.copy(place).add(new THREE.Vector3(0, 40, 20));
+  state.controls.update();
+  asteroidBelt.userData.setHighlighted(true);
+  const brightest = async (visible) => {
+    dots.visible = visible;
+    let peak;
+    const { render: draw } = state.renderer;
+    state.renderer.render = function (scene, camera) {
+      draw.call(state.renderer, scene, camera);
+      if (scene !== state.scene) return;
+      // Read before the browser discards the drawn frame.
+      const { domElement: canvas } = state.renderer, at = place.clone().project(camera);
+      const copy = win.document.createElement("canvas").getContext("2d");
+      copy.drawImage(canvas, Math.round((at.x + 1) / 2 * canvas.width) - 2, Math.round((1 - at.y) / 2 * canvas.height) - 2, 5, 5, 0, 0, 5, 5);
+      peak = Math.max(...copy.getImageData(0, 0, 5, 5).data.filter((_, i) => i % 4 === 0));
+    };
+    try { await nextDraw(() => state.controls.dispatchEvent({ type: "change" })); }
+    finally { state.renderer.render = draw; }
+    return peak;
+  };
+  const [without, withDot] = [await brightest(false), await brightest(true)];
+  assert(withDot > without + 60, `an asteroid's dot is drawn where its orbit puts it (brightness ${without} to ${withDot})`);
+  asteroidBelt.userData.setHighlighted(false);
+  state.controls.target.copy(savedTarget);
   state.camera.position.copy(savedCamera);
   asteroidBelt.visible = wasVisible;
 
@@ -305,4 +361,259 @@ export async function checkInspectionLabel(win, body, state, { assert, waitFor }
       (r.right < x - radius || r.left > x + radius || r.bottom < y - radius || r.top > y + radius);
   }, "selected planet label settles outside its visible surface");
   assert(true, "the selected planet's label stays outside its visible surface");
+}
+
+export async function checkSystemGeometry(win, { assert, nextDraw, app, state }) {
+  const THREE = await win.eval('import("three")');
+  const world = (object) => object.getWorldPosition(new THREE.Vector3());
+  const ringEdge = (planet) => {
+    let edge = planet.userData.displayRadius;
+    planet.traverse((object) => {
+      if (object.geometry?.type !== "RingGeometry") return;
+      edge = Math.max(edge, object.geometry.parameters.outerRadius * object.getWorldScale(new THREE.Vector3()).x);
+    });
+    return edge;
+  };
+  const scaleButton = win.document.getElementById("toggleScaleModeBtn");
+  for (const mode of ["first", "second"]) {
+    for (const planet of state.planets) {
+      const moons = state.moons.filter((moon) => moon.userData.parentPlanetName === planet.userData.name)
+        .sort((a, b) => a.userData.config.orbitRadiusKm - b.userData.config.orbitRadiusKm);
+      if (!moons.length) continue;
+      const distances = moons.map((moon) => world(moon).distanceTo(world(planet)));
+      assert(distances[0] > ringEdge(planet) && distances.every((distance, i) => !i || distance > distances[i - 1]),
+        `${planet.userData.name}'s moons orbit outside its rings in their true order (${mode} scale mode)`);
+    }
+    await nextDraw(() => scaleButton.click());
+  }
+
+  // A planet off its own drawn orbit was visible at true relative sizes.
+  const lines = new Map();
+  state.scene.traverse((object) => {
+    if (object.userData.isOrbitLine && !object.userData.isMoonOrbit) lines.set(object.userData.bodyName, object);
+  });
+  const worst = new Map();
+  const segment = new THREE.Line3(), closest = new THREE.Vector3();
+  for (const year of [-60, -45, -20, -1, 0, 1, 8, 23]) {
+    await nextDraw(() => app.seekToDays(year * 365.25 + 1));
+    for (const planet of state.planets) {
+      const line = lines.get(planet.userData.name), points = line.geometry.attributes.position;
+      const position = line.worldToLocal(world(planet));
+      let gap = Infinity;
+      for (let i = 0; i < points.count; i++) {
+        segment.start.fromBufferAttribute(points, i);
+        segment.end.fromBufferAttribute(points, (i + 1) % points.count);
+        gap = Math.min(gap, segment.closestPointToPoint(position, true, closest).distanceTo(position));
+      }
+      const name = planet.userData.name;
+      worst.set(name, Math.max(worst.get(name) ?? 0, gap / planet.userData.displayRadiusRelative));
+    }
+  }
+  assert([...worst.values()].every((gap) => gap < 1), "every planet stays on its drawn orbit across eight decades (" +
+    [...worst].map(([name, gap]) => `${name} ${gap.toFixed(2)}`).join(", ") + " radii)");
+}
+
+export async function checkLabelPlacement(win, { assert, wait, nextDraw, app, state }) {
+  const THREE = await win.eval('import("three")');
+  const frame = win.frameElement, original = frame.style.cssText;
+  const focalLength = () => win.innerHeight / (2 * Math.tan(state.camera.fov * Math.PI / 360));
+  try {
+    for (const [device, width, height] of [["desktop", 1280, 800], ["phone", 390, 844]]) {
+      Object.assign(frame.style, { width: `${width}px`, maxWidth: "none", height: `${height}px` });
+      await wait(150);
+      win.document.getElementById("resetCameraBtn").click();
+      const covered = [], missing = [];
+      for (let step = 0; step < 15; step++) {
+        await nextDraw(() => app.seekToDays(-90 + step * 24));
+        const boxes = [...win.document.querySelectorAll(".planet-label")]
+          .filter((label) => label.style.display !== "none")
+          .map((label) => [label.dataset.planet, label.getBoundingClientRect()]);
+        for (const planet of state.planets) {
+          const name = planet.userData.name;
+          const center = planet.getWorldPosition(new THREE.Vector3());
+          const radius = planet.userData.displayRadius * focalLength() / center.distanceTo(state.camera.position);
+          center.project(state.camera);
+          if (Math.abs(center.x) > 0.97 || Math.abs(center.y) > 0.97 || center.z > 1) continue;
+          const x = (center.x + 1) * win.innerWidth / 2, y = (1 - center.y) * win.innerHeight / 2;
+          if (!boxes.some(([label]) => label === name)) missing.push(`${name} on step ${step}`);
+          for (const [label, box] of boxes) {
+            const gap = Math.hypot(x - Math.max(box.left, Math.min(x, box.right)), y - Math.max(box.top, Math.min(y, box.bottom)));
+            if (gap < radius) covered.push(`${name} under ${label} on step ${step}`);
+          }
+        }
+      }
+      assert(!covered.length, `no ${device} label covers a planet (${covered.join("; ") || "15 dates"})`);
+      assert(!missing.length, `closed panels never cost an on-screen planet its ${device} label (${missing.join("; ") || "15 dates"})`);
+    }
+  } finally {
+    frame.style.cssText = original;
+    await wait(150);
+  }
+}
+
+export async function checkSpeedControl(win, { assert, nextDraw, app, playback, config }) {
+  const doc = win.document, slider = doc.getElementById("speedSlider");
+  const slide = (value) => {
+    slider.value = value;
+    slider.dispatchEvent(new win.Event("input", { bubbles: true }));
+  };
+  const close = (a, b) => Math.abs(a - b) < 1e-9;
+  playback.applySimulationSpeed(1);
+  playback.applySimulationSpeed(0);
+  await nextDraw(() => slide("0"));
+  assert(app.getSimulationSpeed() === 0 && close(playback.getResumeSpeed() * config.DAYS_PER_SIM_SECOND_AT_1X, 1 / 24),
+    "the slow end of the speed slider is one hour per second, set without unpausing");
+  assert(doc.getElementById("speedValue").textContent === "1 hr/s" && !doc.getElementById("clockTime").hidden,
+    "slow playback shows its hourly rate and the time of day");
+  doc.getElementById("togglePlaybackBtn").click();
+  assert(close(app.getSimulationSpeed() * config.DAYS_PER_SIM_SECOND_AT_1X, 1 / 24), "playback resumes at the rate set while paused");
+  slide("1");
+  assert(close(app.getSimulationSpeed(), config.MAX_SIMULATION_SPEED), "the fast end of the speed slider is the top rate");
+  doc.getElementById("reversePlaybackBtn").click();
+  slide("0.5");
+  assert(app.getSimulationSpeed() < 0, "the speed slider keeps the playback direction");
+  playback.applySimulationSpeed(1);
+  playback.applySimulationSpeed(0);
+  await nextDraw(() => app.seekToDays(app.getSimulatedDays()));
+  assert(doc.getElementById("clockTime").hidden, "the clock hides again once days pass quickly");
+}
+
+export async function checkNamedAsteroids(win, { assert, waitFor, app, playback, state }) {
+  const doc = win.document;
+  const { named } = state.asteroidBelt.userData;
+  const layer = doc.getElementById("toggleAsteroidBeltBtn");
+  const label = (name) => doc.querySelector(`.planet-label[data-planet="${name}"]`);
+  assert(named.map((body) => body.userData.name).join() === "Ceres,Vesta,Pallas,Hygiea" &&
+    named.every((body) => label(body.userData.name)), "the four largest asteroids have labels");
+  // The catalog is matched by size order, so check orbits that single these two out.
+  const [, , pallas, hygiea] = named.map((body) => body.userData.config);
+  assert(Math.abs(pallas.info.orbitalInclinationDeg - 34.9) < 0.2 && Math.abs(hygiea.orbitRadiusAU - 3.15) < 0.02,
+    "each name is on its own orbit");
+
+  if (layer.getAttribute("aria-pressed") === "true") layer.click();
+  assert(named.every((body) => !body.visible), "hiding the belt hides its named asteroids");
+  const tools = win.__solarSystemLearningTools.api;
+  tools.openCommandPalette("ceres");
+  doc.querySelector(".learning-tools-result").click();
+  const [ceres] = named;
+  assert(state.selectedObject === ceres && ceres.visible && layer.getAttribute("aria-pressed") === "true",
+    "searching for Ceres selects it and shows the belt again");
+  assert(doc.getElementById("info-title").textContent === "Ceres" &&
+    doc.getElementById("info-type-badge").textContent === "Dwarf planet" &&
+    doc.getElementById("info-size").textContent === "470 km" &&
+    /^2\.\d{4} AU$/.test(doc.getElementById("info-distance").textContent), "Ceres has a filled-in body card");
+  await waitFor(() => !state.frameRequested, "the camera frames Ceres");
+
+  const { render } = state.renderer;
+  let drawn = 0, worst = 0;
+  state.renderer.render = function (scene, camera) {
+    render.call(state.renderer, scene, camera);
+    if (scene !== state.scene) return;
+    drawn++;
+    worst = Math.max(worst, state.controls.target.distanceTo(ceres.position));
+  };
+  try {
+    playback.applySimulationSpeed(1);
+    await waitFor(() => drawn > 10, "playback draws frames beside Ceres");
+  } finally {
+    playback.applySimulationSpeed(0);
+    state.renderer.render = render;
+  }
+  assert(worst < 1e-6, `a followed asteroid stays centred while time runs (${worst.toExponential(1)} units off)`);
+
+  layer.click();
+  assert(state.selectedObject === null, "hiding the belt releases a selected asteroid");
+  layer.click();
+}
+
+export async function checkBeltGraph(win, { assert, waitFor, nextDraw, state }) {
+  const doc = win.document;
+  const { stackAsteroids } = await win.eval('import("/Solar-System/src/simulation/beltGaps.js")');
+  const { asteroids } = state.asteroidBelt.userData;
+  const layer = doc.getElementById("toggleAsteroidBeltBtn"), dialog = doc.getElementById("beltGraph");
+  if (layer.getAttribute("aria-pressed") === "true") layer.click();
+  doc.getElementById("sortBeltBtn").click();
+  assert(dialog.open && state.asteroidBelt.visible, "sorting the belt opens the graph and shows a hidden belt");
+  await waitFor(() => dialog.classList.contains("landed"), "every asteroid reaches the graph");
+
+  // The axis labels say where each distance is; the asteroids are drawn separately, on the GPU.
+  const ticks = [...doc.querySelectorAll("#beltAxes .tick")].map((tick) => [parseFloat(tick.textContent), Number(tick.getAttribute("x"))]);
+  const [[a0, x0], [a1, x1]] = [ticks[0], ticks.at(-1)];
+  const { countAt } = stackAsteroids(asteroids);
+  const tallest = asteroids.reduce((best, { a }) => countAt(a) > countAt(best) ? a : best, asteroids[0].a);
+  let litAt;
+  const { render } = state.renderer;
+  state.renderer.render = function (scene, camera) {
+    render.call(state.renderer, scene, camera);
+    if (scene !== state.scene) return;
+    const { domElement: canvas } = state.renderer;
+    const copy = doc.createElement("canvas");
+    copy.width = canvas.width; copy.height = canvas.height;
+    const context = copy.getContext("2d");
+    context.drawImage(canvas, 0, 0);
+    litAt = (a) => {
+      const x = Math.round((x0 + (a - a0) / (a1 - a0) * (x1 - x0)) / canvas.clientWidth * canvas.width);
+      const { data } = context.getImageData(x - 1, 0, 3, canvas.height);
+      return data.filter((value, i) => i % 4 === 0 && value > 90).length;
+    };
+  };
+  try { await nextDraw(() => state.controls.dispatchEvent({ type: "change" })); }
+  finally { state.renderer.render = render; }
+  const [bar, gap] = [litAt(tallest), litAt(3.29)];
+  assert(bar > 200 && gap < 0.05 * bar, `asteroids stack up beside an empty 2:1 gap (${bar} and ${gap} lit pixels)`);
+
+  dialog.querySelector("form button").click();
+  await waitFor(() => !state.asteroidBelt.visible, "closing the graph sends them home and hides the belt again");
+  assert(!doc.body.classList.contains("belt-graph"), "the page returns after the graph");
+  layer.click();
+}
+
+// Call from the overview, after Earth and the Moon have each been inspected once.
+export async function checkCloseUpMaps(win, { assert, waitFor, nextDraw, ui, state, body }) {
+  const THREE = await win.eval('import("three")');
+  const { visibleSunShare } = await win.eval('import("/Solar-System/src/rendering/sun.js")');
+  const { renderer, camera, controls, scene } = state;
+  const mesh = body.userData.planetMesh;
+  const kept = renderer.info.memory.textures;
+  ui.selectObject(body);
+  await waitFor(() => !state.frameRequested && mesh.material.map.userData.maxSize >= 4096 &&
+    renderer.info.memory.textures === kept + 1 + mesh.userData.detailMaps.length, "every close-up map finishes loading");
+
+  // Reads the middle of the globe, so the bright air at its edge does not count.
+  const gl = renderer.getContext();
+  const look = async (side) => {
+    const center = body.getWorldPosition(new THREE.Vector3());
+    const radius = mesh.geometry.parameters.radius * mesh.getWorldScale(new THREE.Vector3()).x;
+    await nextDraw(() => {
+      camera.position.copy(center).addScaledVector(center.clone().normalize(), -side * 5 * radius);
+      controls.target.copy(center);
+      controls.update();
+    });
+    renderer.render(scene, camera);
+    const half = Math.floor(0.2 * gl.drawingBufferHeight / 5 / Math.tan(camera.fov * Math.PI / 360));
+    const pixels = new win.Uint8Array(16 * half * half);
+    gl.readPixels((gl.drawingBufferWidth >> 1) - half, (gl.drawingBufferHeight >> 1) - half, 2 * half, 2 * half,
+      gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+    let sum = 0, brightest = 0;
+    for (let i = 0; i < pixels.length; i += 4) {
+      const level = (pixels[i] + pixels[i + 1] + pixels[i + 2]) / 3;
+      sum += level; brightest = Math.max(brightest, level);
+    }
+    return { mean: sum / (pixels.length / 4), brightest };
+  };
+  const day = await look(1), night = await look(-1);
+  const seen = `day ${day.mean.toFixed(0)}, night ${night.mean.toFixed(0)}, brightest at night ${night.brightest.toFixed(0)}`;
+  assert(day.mean > 40 && night.mean < 0.3 * day.mean, `Earth is bright by day and dark by night (${seen})`);
+  assert(night.brightest > 4 * night.mean, `city lights show on Earth's night side (${seen})`);
+
+  win.document.getElementById("wholeSystemBtn").click();
+  await waitFor(() => renderer.info.memory.textures === kept, "leaving a planet frees its close-up maps");
+  assert(mesh.material.map.userData.maxSize === 1024, "a planet returns to its small map after a close view");
+
+  const eye = new THREE.Vector3(100, 0, 0);
+  const share = (x, z, radius) => visibleSunShare(eye, 5, [{ position: new THREE.Vector3(x, 0, z), radius }]);
+  assert(share(50, 0, 5) === 0 && share(50, 20, 5) === 1 && share(150, 0, 5) === 1,
+    "only a planet in front of the Sun hides its glare");
+  const edge = share(50, 5, 5);
+  assert(edge > 0 && edge < 1 && share(50, 0, 0.5) > 0.9, "a partly covered Sun keeps part of its glare");
 }

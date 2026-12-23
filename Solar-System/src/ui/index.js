@@ -8,10 +8,10 @@ import { initBodyDetails, displayObjectInfo, cleanupBodyDetails } from "./bodyDe
 import { initLabels, cleanupLabels } from "./labels.js";
 import { initMenuToggle, cleanupMenu } from "./menu.js";
 import { initTelemetry, cleanupTelemetry } from "./telemetry.js";
-export { buildInitialLabels, updatePlanetLabels, updateLabelsVisibility } from "./labels.js";
+export { buildInitialLabels, updatePlanetLabels, updateLabelsVisibility, removeLabel } from "./labels.js";
 export { updateInfoFollow } from "./bodyDetails.js";
 export { setEpochLabel, setFrameLabel, setEpochDate, setEphemerisMetadata,
-  updateDayCounter, updateUIDisplay, updateScaleBar } from "./telemetry.js";
+  updateDayCounter, updateScaleBar } from "./telemetry.js";
 
 const outlineMeshes = new Map(); // Object3D → outline Mesh
 // Outlines share body geometry; the detail controller owns its disposal.

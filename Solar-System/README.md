@@ -11,7 +11,7 @@ Serve the repository root over HTTP so the app can load its modules, JSON and te
 
 ```bash
 cd physics-sims
-python3 -m http.server 8888
+python3 serve.py
 ```
 
 Open <http://localhost:8888/Solar-System/>. The dependencies are bundled.
@@ -20,11 +20,21 @@ Open <http://localhost:8888/Solar-System/>. The dependencies are bundled.
 
 - **Planets and moons** — texture-mapped bodies, with atmospheres and cloud
   layers where configured
+- **Earth up close** — city lights on the night side, the Sun's glint on the oceans,
+  cloud shadows, a blue rim and a warm band at sunrise and sunset
+- **Real terrain** — measured heights make craters and canyons on the Moon, Mars and
+  Mercury catch the light near the line between day and night
+- **Rings to scale** — Jupiter, Saturn, Uranus and Neptune each have their own rings at
+  their real widths, and Saturn's shadow shows the gaps
 - **Orbital motion** — the timeline identifies whether the planets use
-  interpolated JPL Horizons samples or the two-body Kepler approximation.
+  interpolated JPL Horizons samples or JPL's approximate mean elements.
   Moon orbits and surface rotations are illustrative.
-- **Asteroid and Kuiper belts** — rendered as point fields, with a worker
-  handling the heavy position updates
+- **Asteroid belt** — 10,874 real asteroids on their own JPL orbits, each a dot of
+  constant screen size; the 500 largest become rocks up close. Ceres, Vesta, Pallas and
+  Hygiea are labelled, searchable and followable like the planets
+- **Belt graph** — sort the asteroids by average distance and watch them fly into a
+  graph that shows the lanes Jupiter cleared (in View → Layers, or Explore)
+- **Kuiper belt** — illustrative rocks on seeded orbits
 - **Time navigation** — jump immediately to a UTC date, step by one day, return
   to today, or reverse playback; date changes preserve pause/play state
 - **Scale modes** — *Enhanced Visibility* enlarges bodies independently;
@@ -32,6 +42,10 @@ Open <http://localhost:8888/Solar-System/>. The dependencies are bundled.
   13.4 units, Earth 1.2, the Moon 0.33); the Sun, which would be about 130 units,
   keeps its Enhanced size and is marked not to scale. Orbital spacing still uses a
   separate scale.
+- **Spacecraft in 3D** — fly the recorded Voyager 2, Cassini and New Horizons
+  paths among the moving planets, follow the craft, or jump to a flyby
+- **Distant planets stay visible** — a dot of constant screen size takes over
+  when a planet covers less than about three pixels
 - **Focus mode** — dim the rest of the scene to highlight a selected body
 - **Information panel** — collapse the card without losing tracking, or open
   Measurements and facts for physical properties and observations
@@ -39,14 +53,17 @@ Open <http://localhost:8888/Solar-System/>. The dependencies are bundled.
 - **Quiet overview** — a sparse, dim starfield, compact controls, neutral labels
   with selection emphasis, and moon paths shown only for the selected system
 - **Repeatable time** — planet positions, moon phases, and spins derive from
-  the date; illustrative moon phases and belt layouts are seeded consistently
+  the date; illustrative moon phases and the Kuiper belt are seeded consistently
 - **Readable surface rotation** — fixed poles with illustrative surface spin:
-  Earth turns about once every 20 seconds at 1×, and Mercury and Venus once
-  per minute. Moon rotation remains tied to its orbital clock.
-- **Inspection lighting** — a sunlit approach, soft fill, atmospheric rims
-  and approximate ring shadows help show surface shape and depth
-- **Adaptive detail** — distant bodies use simpler geometry; close inspection
-  uses finer geometry and up to 2048px textures when the source supports it
+  Earth turns about once every 20 seconds at the starting rate, and Mercury
+  and Venus once per minute. Moon rotation remains tied to its orbital clock.
+- **Inspection lighting** — planets are approached from their sunlit side, and night
+  sides go nearly black. The Sun dazzles until you select it, which shows its disk as
+  if through a filter
+- **Adaptive detail** — distant bodies use simpler geometry. Close inspection uses finer
+  geometry and maps up to 8192 px wide, loaded only for the body you are looking at
+- **Background image decoding** — textures decode off the main thread, so
+  selecting a planet does not drop frames
 - **Idle rendering** — paused scenes redraw for changes, then stop drawing
 
 ## Controls
@@ -60,10 +77,12 @@ Open <http://localhost:8888/Solar-System/>. The dependencies are bundled.
 - **Find** — search the Sun, planets and all modeled moons by name. Use the
   arrow keys and Enter to choose a result. View also offers dropdowns.
 - **View moons** — frame the parent and its moons together with labels and paths
-- **Speed slider** — adjust simulation speed beside the playback controls
+- **Speed slider** — set the rate from one hour to one month per second. The
+  scale is logarithmic, and moving it while paused sets the rate to resume at.
+  Below one day per second, the timeline also shows the time of day
 - **Forward / Reverse** — change time direction, including while paused
 - **Timeline date** — open the date picker to jump to noon UTC, step one
-  day, return to today or reset speed to 1×
+  day, return to today or reset speed to one Earth year per minute
 - **Back to previous view** — restore the prior body, camera position, and tracking
 - **Follow** — resume tracking with the current pan and zoom if the body is
   visible. An offscreen target is framed again. Reduced motion skips the flight.
@@ -105,10 +124,16 @@ Drag the Moon through each schematic eclipse to explore alignment.
 The date button pauses at noon
 UTC on the listed day. It does not compute eclipse contacts or local visibility.
 
-**Spacecraft paths** uses a separate Sun-centered plan view to preserve a
-uniform distance scale. The time slider moves between recorded samples
-independently of the main simulation clock. The arcs connect samples and
-do not resolve individual maneuvers. Apollo 11 has a separate schematic
+**Spacecraft paths** opens with a Sun-centered plan view whose time slider
+moves between recorded samples independently of the main simulation clock.
+**Fly this path in 3D** then plays the mission in the main scene from the
+chosen sample. The simulation date drives the craft and the planets together,
+so each flyby happens beside its planet. Closing the card restores the earlier
+date, speed and view. Pluto is not modeled, so that flyby shows the craft alone.
+Segments between samples are straight, so they do not
+resolve individual maneuvers, and the speed shown is the average over one
+segment. Orbits and paths share one AU scale, but planets are enlarged, so
+flybys pass inside their drawn surfaces and the craft is drawn on top. Apollo 11 has a separate schematic
 Earth-to-Moon path with a progress slider and no measured positions.
 
 The three sampled paths in `data/flights.js` come from the
@@ -125,8 +150,8 @@ the full three-dimensional distance. Queries used `CENTER='500@10'`,
 | New Horizons | -98 | 2006-01-20 | 2018-12-28 | 15 days |
 
 **Tools** provides the [shared controls](../README.md#shared-controls). A link
-stores the camera, target, date, tracking, moon system view, layers, scale,
-focus and playback rate. Older links use the initial layer settings.
+stores the camera, target, date, tracking, moon system view, spacecraft path,
+layers, scale, focus and playback rate. Older links use the initial layer settings.
 Resume to continue at the saved rate.
 
 ## Technical details
@@ -135,18 +160,22 @@ Resume to continue at the saved rate.
 - Modular runtime split across focused ES modules (see below)
 - Planet and moon data live in `data/solar-system.json`, with lightweight
   annotations for placeholder texture reuse
-- Worker and main-thread planet updates use the same orbital solver
+- Each frame places the planets, moons and belts for the date it draws, so nothing
+  shakes against a camera that follows a moving planet. This costs about 0.2 ms
 - Earth's Moon uses mean elements at the simulation epoch with Sun-driven node
   and perigee rates, so its phase matches the date to within a day; other moon
   phases are illustrative, and their J2 precession uses physical radii
   independently of the display scale
-- Orbit and belt updates use separate Web Workers under `src/simulation/workers/`
+- The workers under `src/simulation/workers/` are no longer loaded by the app
 - Coordinate frame: J2000 ecliptic with +Y as north; prograde orbits appear
   counterclockwise when viewed from +Y
 - Planet poles use IAU pole directions, so seasons fall on the right dates;
   rings and equatorial moon orbits follow each planet's equator
-- Earth's fallback orbit outside the sampled window uses Earth–Moon barycenter
-  mean elements, so it joins the Horizons samples without a visible jump
+- Outside the sampled window (April 2025 to April 2027), planets follow JPL's
+  [approximate mean elements](https://ssd.jpl.nasa.gov/planets/approx_pos.html),
+  which are fitted to 1800–2050. Orbit lines use the same elements. Dates outside
+  that fit extrapolate them. The offset at each end of the samples fades out over
+  240 days, so planets do not jump there
 
 ## Project structure
 
@@ -154,20 +183,27 @@ Resume to continue at the saved rate.
 Solar-System/
 ├── index.html              # markup, import map, file:// help
 ├── data/solar-system.json  # planet and moon catalog
+├── data/asteroids.bin      # main-belt orbits, sizes and albedos
+├── data/named-asteroids.js # facts for the four largest asteroids
 ├── textures/               # body texture assets (originals)
-│   └── 1024/               # generated 1024 px WebP copies loaded by default
+│   ├── 1024/               # generated 1024 px WebP copies loaded by default
+│   ├── 4096/               # generated close-up copies of larger originals
+│   └── detail/             # height, city-light and water maps for close views
 ├── src/
 │   ├── app/                # entry.js, startup/cleanup, one render loop
 │   ├── core/               # shared state, configuration, events, viewport
 │   ├── simulation/         # catalog loading, orbital math, body updates
-│   │   └── workers/        # orbit and belt worker entry points
+│   │   └── workers/        # earlier orbit and belt workers, unused
 │   ├── rendering/          # scene, bodies, materials, textures, quality
 │   │   └── belts/          # asteroid, Kuiper, and Trojan rendering
 │   ├── navigation/         # pointer, keyboard, camera tracking
 │   └── ui/                 # controls, labels, body details, telemetry, CSS
 └── scripts/
     ├── smoke.mjs           # data, asset, and module-boundary checks
-    └── build_textures.py   # regenerates textures/1024/ and textureSizes.js
+    ├── build_asteroids.py  # downloads data/asteroids.bin from JPL
+    ├── build_planet_maps.py # draws the Venus and Neptune visible-light maps
+    ├── build_surface_maps.py # builds the close-up maps from NASA and USGS data
+    └── build_textures.py   # regenerates textures/1024/, 4096/ and textureSizes.js
 ```
 
 `src/app/entry.js` starts the application. `application.js` owns setup and cleanup;
@@ -175,8 +211,10 @@ Solar-System/
 rendering modules. Keep feature-specific behavior with its owner instead of
 adding to a shared utility file. All paths work directly over HTTP; no build step.
 
-Bodies load 1024 px WebP copies of their textures, and close inspection fetches
-the 2048 px original. After adding or replacing a texture, `git add` it and run
+Bodies load 1024 px WebP copies of their textures. Close inspection fetches a copy up to
+4096 px wide plus any maps in `textures/detail/`, and the 8192 px original only when it
+would look sharper on a computer with enough memory. `textureStream.js` copies them to the
+graphics card a strip per frame, so a large map does not freeze the picture. After adding or replacing a texture, `git add` it and run
 `uv run --with pillow Solar-System/scripts/build_textures.py` from the repo root;
 `npm test` fails with that instruction when a copy is missing or stale.
 
@@ -206,21 +244,35 @@ JavaScript parser's sample round trip and rejection of missing coordinates.
 
 Planet poles remain fixed while surfaces turn around their local axes. Surface
 spin is illustrative: physical periods are slowed 120× relative to orbital
-time, with a maximum displayed period of 60 seconds at 1×. A uniform slowdown
+time, with a maximum displayed period of 60 seconds at the starting rate. A uniform slowdown
 without that limit was rejected because Mercury and Venus appeared stationary
 for normal viewing sessions. Increasing the entire simulation speed was also
 rejected because it makes orbital navigation harder. Date seeking and reverse
-playback apply to the same deterministic surface clock.
+playback apply to the same deterministic surface clock. Slowing the simulation
+slows this clock equally, so at one hour per second surfaces barely turn.
 
-Moons that would orbit in under 4 seconds at 1× (periods below about 24 days,
+Moons that would orbit in under 4 seconds at the starting rate (periods below about 24 days,
 such as Io or Phobos) run on a compressed clock, P′ = Pmin·(P/Pmin)^0.2, so the
 fastest takes about 1.7 seconds per orbit and inner moons still outpace outer
 ones. Earth's Moon is slower than the threshold, so it stays on the real date.
+
+Moon distances, in planet radii, are compressed outward from the edge of the
+planet's rings, or from its surface: r′ = edge·(r/edge)^0.3. Moons keep their
+order and stay outside the rings, but gaps between them are not to scale.
 
 Enhanced Visibility sizes planets as 4 × √(radius in Earth radii): Jupiter is
 13.4 units, Saturn 12.3, Uranus 8.0, Earth 4.0, and Mercury 2.5. The Sun would be
 42 units under the same rule and swallow Mercury's orbit, so it is capped at 19.1,
 still the largest body. Planets to Scale mode keeps that Sun size.
+
+The asteroid belt holds every main-belt asteroid in JPL's database brighter than
+absolute magnitude 13.5, most of them over 6 km across. Tan dots reflect at least 10% of
+sunlight, as stony asteroids do; grey ones reflect less or have no measured albedo. The
+500 largest turn into rocks up close, sized by the same rule as the planets in each scale
+mode. Their shapes and spins are illustrative; Ceres, Vesta and Pallas have JPL's
+measured proportions and spin poles under illustrative craters. Orbits ignore Jupiter's pull, so an
+asteroid drifts from its true place over the years: Ceres is 0.02 AU off by 2035. The
+graphics card solves the dots' orbits in a WebGL shader, so `?webgpu=1` shows only the rocks.
 
 The ruler measures a plane through the camera's orbit pivot. It uses the
 orbital scale in AU for wide views and the tracked body's scale in kilometers
@@ -228,23 +280,40 @@ for close views. The moon system view hides the ruler because the displayed
 orbits and body sizes have different magnifications.
 
 The Sun sets the day side. A shallow light falloff keeps the outer planets
-visible, and a soft inspection light reveals detail on the night side.
-The WebGL ring shadows and atmospheric rims are illustrative. The renderer
+visible, and a faint fill light keeps night sides from vanishing. In WebGL, the air
+scatters sunlight along each line of sight, which gives the blue rim and the red band at
+sunset. Some things are exaggerated or approximate:
+
+- Air is drawn three to four times taller than it is, so its edge can be seen.
+- Slopes are drawn two to three times steeper than measured.
+- The clouds are one fixed picture, and their finest detail is generated.
+- Mars's and Mercury's colors were adjusted by eye, because their source maps are not in
+  natural color.
+- Ring positions and widths are real; the faint rings are brighter than in life.
+
+The Sun's disk darkens toward its edge as the real one does. Venus shows its
+cloud tops instead of the radar map of its surface, and Neptune the pale blue of
+[reprocessed Voyager 2 images](https://doi.org/10.1093/mnras/stad3761). The renderer
 does not calculate physical irradiance or eclipse contacts.
 
 ## Future improvements
 
 - Realistic-distance toggle (true orbital spacing, not just body sizes)
 - Additional moons for the outer planets
-- Comet trajectories and spacecraft tracks in the main 3D view
+- Comet trajectories and eclipse shadows in the main 3D view
 
 ## Credits
 
 - Texture assets are included in the repo; some moon entries intentionally reuse
   placeholder textures until exact assets are added
-- Earth's Moon texture is the LRO LROC color mosaic from the NASA SVS CGI Moon
-  Kit (public domain)
-- Named asteroid orbits use JPL Small-Body Database elements
+- `scripts/build_surface_maps.py` lists the exact files behind the close-up maps. Earth is
+  NASA Earth Observatory's Blue Marble and Black Marble; the Moon is the LRO LROC color
+  mosaic from the NASA SVS CGI Moon Kit with LOLA heights; Mars is the USGS Viking color
+  mosaic with MOLA heights; Mercury is the USGS MESSENGER mosaic and heights; Jupiter is
+  NASA/JPL's Cassini map (PIA07782)
+- `venus_clouds.webp` is drawn by `scripts/build_planet_maps.py`, which also recolors
+  `neptune.jpg` into `neptune_natural.webp`. `venus.jpg` is no longer displayed
+- Asteroid orbits, diameters and albedos come from the JPL Small-Body Database
 - The sky is NASA SVS Deep Star Maps 2020 (public domain), oriented to the J2000
   sky and toned toward naked-eye brightness: faint colour, a dim grey Milky Way
 - [Three.js](https://threejs.org/) for the rendering engine

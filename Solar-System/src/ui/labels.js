@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { getSelectedObject } from "../core/state.js";
+import { getSelectedObject, getState, getFollowTarget } from "../core/state.js";
 import { getViewportSize } from "../core/viewport.js";
 import { formatMeasurement } from "./dom.js";
 
@@ -28,6 +28,18 @@ export function initLabels(onSelect) {
   planetLabelLayer.setAttribute("width", "100%");
   planetLabelLayer.setAttribute("height", "100%");
   document.body.appendChild(planetLabelLayer);
+}
+
+// Labels float over the scene, so scrolling or dragging that starts on one must still
+// move the camera. The canvas then tells a tap from a drag and presses the label.
+function passToScene(label) {
+  const forward = (event) => {
+    event.preventDefault();
+    getState().renderer.domElement.dispatchEvent(new event.constructor(event.type, event));
+  };
+  label.addEventListener("pointerdown", forward);
+  label.addEventListener("wheel", forward, { passive: false });
+  label.addEventListener("mousedown", (event) => event.preventDefault()); // keep focus off a dragged label
 }
 
 export function createPlanetLabel(celestialBody) {
@@ -86,8 +98,12 @@ export function createPlanetLabel(celestialBody) {
   // Add click handler for camera following
   label.addEventListener("click", (e) => {
     e.stopPropagation();
-    selectBody(celestialBody);
+    // A mouse or finger tap arrives through the canvas, see passToScene.
+    if (e.detail > 0) return;
+    (celestialBody.userData.onSelect ?? selectBody)(celestialBody);
   });
+
+  passToScene(label);
 
   // Attach label to DOM
   document.body.appendChild(label);
@@ -139,6 +155,14 @@ export function buildInitialLabels(celestialBodies) {
     }
   });
   updateLabelsVisibility();
+}
+
+export function removeLabel(body) {
+  planetLabels.get(body)?.remove();
+  planetLabelLines.get(body)?.remove();
+  labelSizes.delete(planetLabels.get(body));
+  planetLabels.delete(body);
+  planetLabelLines.delete(body);
 }
 
 /* ---------------------------------------------------------------------- */
@@ -208,8 +232,10 @@ function getLabelPriority(body) {
   if (!body) return 0;
   if (body === getSelectedObject()) return 100;
   const type = body.userData?.type;
+  if (type === "spacecraft" || type === "comet") return 95;
   if (type === "star") return 90;
   if (type === "planet") return 70;
+  if (type === "asteroid") return 60;
   if (type === "moon") return 50;
   return 10;
 }
@@ -217,13 +243,40 @@ function getLabelPriority(body) {
 function overlaps(a, b, gap = 6) {
   return a.left < b.right + gap && a.right + gap > b.left && a.top < b.bottom + gap && a.bottom + gap > b.top;
 }
+const MERGED_PX = 14;
+const MIN_BELT_RADIUS_PX = 150;
+const parentPoint = new THREE.Vector3();
+function screenDistance(world, projected, camera, width, height) {
+  parentPoint.copy(world).project(camera);
+  return Math.hypot((parentPoint.x - projected.x) * width / 2, (parentPoint.y - projected.y) * height / 2);
+}
+function coversDisk(box, { x, y, radius }, limit = Infinity) {
+  const dx = x - Math.max(box.left, Math.min(x, box.right));
+  const dy = y - Math.max(box.top, Math.min(y, box.bottom));
+  return Math.hypot(dx, dy) < Math.min(radius, limit) + 2;
+}
+// Near spots first, then a widening ring for crowded views such as the inner planets.
+function labelCandidates(x, y, { width, height }, clearance) {
+  const spots = [
+    [x + clearance, y - height / 2], [x - width - clearance, y - height / 2],
+    [x - width / 2, y + clearance], [x - width / 2, y - height - clearance],
+    [x + clearance, y - height - 8], [x - width - clearance, y - height - 8],
+    [x + clearance, y + 40], [x - width - clearance, y + 40],
+  ];
+  for (const reach of [clearance + 14, clearance + 36, clearance + 62]) {
+    for (let k = 0; k < 12; k++) {
+      const angle = k * Math.PI / 6;
+      spots.push([x + Math.cos(angle) * (reach + width / 2) - width / 2,
+        y + Math.sin(angle) * (reach + height / 2) - height / 2]);
+    }
+  }
+  return spots;
+}
 function panelBounds() {
-  const elements = [...document.querySelectorAll("#controlSurface, #cameraBar, #metadataDock, #info, .learning-tools-tour, #simTools, #toolPanel, #searchBar, #timeline, #timePanel, #scaleBar")];
-  return elements.filter((element) => {
-    const style = getComputedStyle(element);
-    if (element.id === "controlSurface" && document.getElementById("menuContainer").classList.contains("collapsed")) return false;
-    return !element.hidden && style.display !== "none" && style.visibility !== "hidden" && Number(style.opacity) !== 0;
-  }).map((element) => element.getBoundingClientRect()).filter((rect) => rect.width && rect.height);
+  const elements = [...document.querySelectorAll("#controlSurface, #cameraBar, #metadataDock, #info, .learning-tools-tour, #simTools, #toolPanel, #searchBar, #timeline, #timePanel, #scaleBar, #flightCard")];
+  // A closed <details> keeps its contents' layout box, so its rectangle alone would
+  // reserve empty sky. checkVisibility reports whether the panel is really drawn.
+  return elements.filter((element) => element.checkVisibility({ opacityProperty: true, visibilityProperty: true })).map((element) => element.getBoundingClientRect()).filter((rect) => rect.width && rect.height);
 }
 function measureLabel(label) {
   if (!labelSizes.has(label)) {
@@ -254,9 +307,11 @@ export function updatePlanetLabels(camera, celestialBodies) {
   if (viewportKey !== labelViewportKey) { labelViewportKey = viewportKey; labelSizes.clear(); }
   const placedLabels = panelBounds();
   const bodies = [...celestialBodies].sort((a, b) => getLabelPriority(b) - getLabelPriority(a));
+  const disks = [], pending = [];
+  const planetsByName = new Map(celestialBodies.map((body) => [body.userData?.name, body]));
 
-  for (let i = 0; i < bodies.length; i += 1) {
-    const body = bodies[i];
+  // Locate every visible body before placing any label, so none can cover a planet.
+  for (const body of bodies) {
     if (!body?.userData?.name) continue;
     const label = planetLabels.get(body);
     if (!label) continue;
@@ -264,7 +319,8 @@ export function updatePlanetLabels(camera, celestialBodies) {
     if (label.getAttribute("aria-pressed") !== selected) label.setAttribute("aria-pressed", selected);
 
     const isMoon = body.userData?.type === "moon";
-    const visible = isMoon ? moonLabelsVisible : planetLabelsVisible;
+    // The card already names a comet being followed, and a label would cover its tail.
+    const visible = body.visible && !(body.userData.type === "comet" && body === getFollowTarget()) && (isMoon ? moonLabelsVisible : planetLabelsVisible);
     if (!visible) {
       label.style.display = "none";
       hideLabelConnector(body);
@@ -281,8 +337,15 @@ export function updatePlanetLabels(camera, celestialBodies) {
       continue;
     }
 
-    // Moons and the Sun hide behind nearer bodies too, not just planets.
-    if (isBodyOccluded(body, occlusionTargetPos, camera, celestialBodies)) {
+    // From far away a moon and its planet are one dot, which already has a label.
+    const parentBound = isMoon && occluderBounds.get(planetsByName.get(body.userData.parentPlanetName));
+    const merged = parentBound && screenDistance(parentBound.position, labelTempVector, camera, width, height) < MERGED_PX;
+    // Moons and the Sun hide behind nearer bodies too, not just planets. A spacecraft
+    // never does: its marker is drawn over the enlarged planet it is passing.
+    // Once the belt looks small, its labels would crowd out the inner planets.
+    const crowded = body.userData.type === "asteroid" && body !== getSelectedObject() &&
+      occlusionTargetPos.length() / camera.position.length() * height / (2 * Math.tan(camera.fov * Math.PI / 360)) < MIN_BELT_RADIUS_PX;
+    if (merged || crowded || body.userData.type !== "spacecraft" && isBodyOccluded(body, occlusionTargetPos, camera, celestialBodies)) {
       label.style.display = "none";
       hideLabelConnector(body);
       continue;
@@ -299,25 +362,22 @@ export function updatePlanetLabels(camera, celestialBodies) {
     const depth = -labelViewPosition.z;
     const focalLength = height / (2 * Math.tan(camera.fov * Math.PI / 360));
     const screenRadius = depth > radius ? radius * focalLength / Math.sqrt(depth ** 2 - radius ** 2) : height;
-    const clearance = Math.max(18, screenRadius + 12);
-    // Reserve the disk even when the selected body's own label cannot fit.
-    if (body === getSelectedObject()) {
-      placedLabels.push({ left: x - screenRadius, right: x + screenRadius,
-        top: y - screenRadius, bottom: y + screenRadius });
-    }
-    const candidates = [
-      [x + clearance, y - size.height / 2], [x - size.width - clearance, y - size.height / 2],
-      [x - size.width / 2, y + clearance], [x - size.width / 2, y - size.height - clearance],
-      [x + clearance, y - size.height - 8], [x - size.width - clearance, y - size.height - 8],
-      [x + clearance, y + 40], [x - size.width - clearance, y + 40],
-    ];
-    let placement;
-    for (const [left, top] of candidates) {
-      const box = { left, top, right: left + size.width, bottom: top + size.height };
-      if (left < 8 || top < 8 || box.right > width - 8 || box.bottom > height - 8) continue;
-      if (placedLabels.some((other) => overlaps(box, other))) continue;
-      placement = box; break;
-    }
+    const disk = { body, x, y, radius: Math.max(3, screenRadius) };
+    disks.push(disk);
+    pending.push({ body, label, size, disk, screenRadius });
+  }
+
+  for (const { body, label, size, disk, screenRadius } of pending) {
+    const { x, y } = disk;
+    const open = labelCandidates(x, y, size, Math.max(18, screenRadius + 12))
+      .map(([left, top]) => ({ left, top, right: left + size.width, bottom: top + size.height }))
+      .filter((box) => box.left >= 8 && box.top >= 8 && box.right <= width - 8 && box.bottom <= height - 8 &&
+        !placedLabels.some((other) => overlaps(box, other)));
+    // In front of a large neighbour, settle for keeping clear of its middle. The
+    // selected body and small ones stay fully uncovered.
+    const placement = open.find((box) => !disks.some((other) => coversDisk(box, other))) ??
+      open.find((box) => !disks.some((other) =>
+        coversDisk(box, other, other === disk || other.body === getSelectedObject() ? Infinity : 14)));
     if (!placement) { label.style.display = "none"; hideLabelConnector(body); continue; }
     placedLabels.push(placement);
     label.style.translate = `${placement.left.toFixed(1)}px ${placement.top.toFixed(1)}px`;

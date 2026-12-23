@@ -1,5 +1,6 @@
 import * as CONSTANTS from "../core/config.js";
 import { getSimulationSpeed, setSimulationSpeed } from "../core/state.js";
+import { emit } from "../core/events.js";
 let lastActiveSimulationSpeed = 1;
 let listeners;
 
@@ -9,7 +10,17 @@ export function isPausedSpeed(speed) {
 
 function clampSimulationSpeed(speed) {
   if (!Number.isFinite(speed)) return 1.0;
-  return Math.max(-5, Math.min(5, speed));
+  return Math.max(-CONSTANTS.MAX_SIMULATION_SPEED, Math.min(CONSTANTS.MAX_SIMULATION_SPEED, speed));
+}
+
+// The slider is logarithmic: each step changes the rate by the same factor, so an
+// hour per second and a month per second are equally easy to set.
+const SPEED_SPAN = Math.log(CONSTANTS.MAX_SIMULATION_SPEED / CONSTANTS.MIN_SIMULATION_SPEED);
+export function sliderToSpeed(position) {
+  return clampSimulationSpeed(CONSTANTS.MIN_SIMULATION_SPEED * Math.exp(position * SPEED_SPAN));
+}
+export function speedToSlider(speed) {
+  return Math.max(0, Math.min(1, Math.log(Math.abs(speed) / CONSTANTS.MIN_SIMULATION_SPEED) / SPEED_SPAN));
 }
 
 export function getResumeSpeed() {
@@ -17,27 +28,31 @@ export function getResumeSpeed() {
 }
 
 function syncPlaybackUi(speed) {
-  const normalized = clampSimulationSpeed(speed);
   const speedSlider = document.getElementById("speedSlider");
   const speedSpan = document.getElementById("speedValue");
   const speedRate = document.getElementById("speedRate");
   const togglePlaybackBtn = document.getElementById("togglePlaybackBtn");
   const resetSpeedBtn = document.getElementById("resetSpeedBtn");
-  const paused = isPausedSpeed(normalized);
+  const paused = isPausedSpeed(speed);
+  // While paused, the control keeps showing the rate that playback will resume at.
+  const rate = paused ? getResumeSpeed() : speed;
   const reverse = document.getElementById("reversePlaybackBtn");
-  const backwards = (paused ? lastActiveSimulationSpeed : normalized) < 0;
+  const backwards = rate < 0;
   if (reverse) { reverse.title = backwards ? "Switch to forward" : "Reverse playback direction"; reverse.setAttribute("aria-pressed", String(backwards)); }
 
-  if (speedSlider) speedSlider.value = String(Math.abs(normalized));
-  if (speedSpan) speedSpan.textContent = normalized.toFixed(1) + "×";
-  if (speedRate) speedRate.textContent = CONSTANTS.formatSimulationRate(normalized);
+  if (speedSlider) {
+    speedSlider.value = String(speedToSlider(rate));
+    speedSlider.setAttribute("aria-valuetext", CONSTANTS.formatSimulationRate(rate));
+  }
+  if (speedSpan) speedSpan.textContent = CONSTANTS.formatRate(rate);
+  if (speedRate) speedRate.textContent = (paused ? "Paused · " : "") + CONSTANTS.formatSimulationRate(rate);
   if (togglePlaybackBtn) {
     togglePlaybackBtn.title = paused ? "Resume" : "Pause";
     togglePlaybackBtn.setAttribute("aria-label", togglePlaybackBtn.title);
     togglePlaybackBtn.setAttribute("aria-pressed", String(!paused));
   }
   if (resetSpeedBtn) {
-    resetSpeedBtn.disabled = !paused && Math.abs(normalized - 1.0) < 0.001;
+    resetSpeedBtn.disabled = Math.abs(rate - 1) < 0.001;
   }
 }
 
@@ -50,18 +65,25 @@ export function applySimulationSpeed(speed) {
   syncPlaybackUi(normalized);
 }
 
-// Change the rate's size but keep its direction; a paused simulation stays paused.
+/** Lets a guided ride skim quiet years faster than the speed control goes. */
+export function pacePlayback(speed) {
+  lastActiveSimulationSpeed = clampSimulationSpeed(speed);
+  setSimulationSpeed(speed);
+  syncPlaybackUi(speed);
+}
+
+// Set the rate's size but keep its direction; a paused simulation stays paused.
+function setSpeedSize(size) {
+  const next = Math.sign(getResumeSpeed()) *
+    Math.max(CONSTANTS.MIN_SIMULATION_SPEED, Math.min(CONSTANTS.MAX_SIMULATION_SPEED, size));
+  if (!isPausedSpeed(getSimulationSpeed())) return applySimulationSpeed(next);
+  lastActiveSimulationSpeed = next;
+  syncPlaybackUi(0);
+  emit("render");
+}
+
 export function scaleSimulationSpeed(factor) {
-  const speed = getSimulationSpeed();
-  const paused = isPausedSpeed(speed);
-  const base = paused ? getResumeSpeed() : speed;
-  const next = Math.sign(base) * Math.max(0.1, Math.min(5, Math.abs(base) * factor));
-  if (paused) {
-    lastActiveSimulationSpeed = next;
-    syncPlaybackUi(0);
-  } else {
-    applySimulationSpeed(next);
-  }
+  setSpeedSize(Math.abs(getResumeSpeed()) * factor);
 }
 
 export function initPlaybackControls() {
@@ -82,7 +104,7 @@ export function initPlaybackControls() {
     applySimulationSpeed(simulationSpeed);
 
     speedSlider.addEventListener("input", () => {
-      applySimulationSpeed(parseFloat(speedSlider.value) * Math.sign(getResumeSpeed()));
+      setSpeedSize(sliderToSpeed(speedSlider.valueAsNumber));
     }, options);
   }
 
@@ -97,7 +119,8 @@ export function initPlaybackControls() {
   }, options);
 
   resetSpeedBtn?.addEventListener("click", () => {
-    applySimulationSpeed(1.0);
+    lastActiveSimulationSpeed = 1;
+    setSpeedSize(1);
   }, options);
 }
 

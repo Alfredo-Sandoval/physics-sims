@@ -23,7 +23,7 @@ export function setupPlanetDropdown(planets, sunMesh) {
     sel.appendChild(o);
   }
 
-  // Planets
+  // Planets, then the named asteroids
   planets.forEach((g) => {
     if (g?.userData?.name) {
       const o = document.createElement("option");

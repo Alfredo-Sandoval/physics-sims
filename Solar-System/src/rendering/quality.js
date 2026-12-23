@@ -1,8 +1,6 @@
 // Simple adaptive quality manager for the solar system demo.
-// It watches frame time and nudges quality knobs (pixel ratio, belt worker
-// cadence, shadow updates, UI cadence) to keep FPS usable on slower GPUs.
-
-import { setBeltUpdateInterval } from "../simulation/beltWorkerClient.js";
+// It watches frame time and nudges quality knobs (pixel ratio, shadow
+// updates, UI cadence) to keep FPS usable on slower GPUs.
 
 export class PerformanceTuner {
   constructor(renderer, shadowManager) {
@@ -31,10 +29,8 @@ export class PerformanceTuner {
     this.retryBackoffMs = 30000;
 
     this.uiIntervalMs = 33;
-    this.beltIntervalMs = 36;
     this.shadowIntervalMs = shadowManager?.updateInterval ?? 100;
 
-    setBeltUpdateInterval(this.beltIntervalMs);
     if (this.shadowManager?.setUpdateInterval) {
       this.shadowManager.setUpdateInterval(this.shadowIntervalMs);
     }
@@ -69,7 +65,7 @@ export class PerformanceTuner {
       if (avgFps < this.veryLowFps) this.applyAggressiveDownscale();
       else this.applyMildDownscale();
       this.lastAdjust = now;
-    } else if (avgFps > this.highFps && (this.currentPixelRatio < this.maxPixelRatio - 0.01 || this.beltIntervalMs > 36 || this.shadowIntervalMs > 100 || this.uiIntervalMs > 33)) {
+    } else if (avgFps > this.highFps && (this.currentPixelRatio < this.maxPixelRatio - 0.01 || this.shadowIntervalMs > 100 || this.uiIntervalMs > 33)) {
       this.applyUpscale();
       this.lastAdjust = now;
     }
@@ -79,28 +75,24 @@ export class PerformanceTuner {
 
   applyMildDownscale() {
     this.setPixelRatio(Math.max(this.minPixelRatio, this.currentPixelRatio - 0.08));
-    this.setBeltInterval(Math.min(90, this.beltIntervalMs + 12));
     this.setShadowInterval(Math.min(220, this.shadowIntervalMs + 40));
     this.setUiInterval(Math.min(72, this.uiIntervalMs + 10));
   }
 
   applyAggressiveDownscale() {
     this.setPixelRatio(this.minPixelRatio);
-    this.setBeltInterval(Math.min(160, this.beltIntervalMs + 40));
     this.setShadowInterval(Math.min(300, this.shadowIntervalMs + 80));
     this.setUiInterval(96);
   }
 
   applyUpscale() {
     this.setPixelRatio(Math.min(this.maxPixelRatio, this.currentPixelRatio + 0.06));
-    this.setBeltInterval(Math.max(36, this.beltIntervalMs - 10));
     this.setShadowInterval(Math.max(100, this.shadowIntervalMs - 30));
     this.setUiInterval(Math.max(33, this.uiIntervalMs - 8));
   }
 
   restoreFullQuality() {
     this.setPixelRatio(this.maxPixelRatio);
-    this.setBeltInterval(36);
     this.setShadowInterval(100);
     this.setUiInterval(33);
   }
@@ -132,13 +124,6 @@ export class PerformanceTuner {
         console.warn("[PerformanceTuner] Failed to restore previous renderer pixel ratio", restoreError);
       }
     }
-  }
-
-  setBeltInterval(ms) {
-    const clamped = Math.min(240, Math.max(16, ms));
-    if (clamped === this.beltIntervalMs) return;
-    this.beltIntervalMs = clamped;
-    setBeltUpdateInterval(clamped);
   }
 
   setShadowInterval(ms) {

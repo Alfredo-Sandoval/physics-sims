@@ -2,12 +2,14 @@
 import * as THREE from "three";
 import { initialMoonPhase } from "../simulation/positions.js";
 import * as CONSTANTS from "../core/config.js";
-import { createPlanetMaterial, createTextSprite } from "./materials.js";
-import { createOrbitLine } from "./orbitLines.js";
+import { createTextSprite } from "./materials.js";
+import { createAtmosphere } from "./atmosphere.js";
+import { createClouds, createSurfaceMaterial } from "./surface.js";
+import { createSunGlare, createSunMaterial } from "./sun.js";
+import { createOrbitLine, createOrbitalPlaneBand } from "./orbitLines.js";
 import { loadTexture } from "./textures.js";
 import { getMoonLocalPosition, getMoonOrbitFrameQuaternion, getMoonOrbitLineQuaternion } from "../simulation/moonPosition.js";
 import { getSpinFrameQuaternion } from "../simulation/frames.js";
-import { eccentricAnomaly, trueAnomaly, radius } from "../simulation/kepler.js";
 import { debug as logDebug, warn as logWarn } from "../core/logger.js";
 
 /* ---------------------------------------------------------------------- */
@@ -16,13 +18,8 @@ import { debug as logDebug, warn as logWarn } from "../core/logger.js";
 export function createSun(scene, loader) {
   const tex = loadTexture("sun.jpg", loader);
   const geom = new THREE.SphereGeometry(CONSTANTS.SUN_RADIUS, 64, 32);
-  const mat = new THREE.MeshStandardMaterial({
-    map: tex,
-    emissive: CONSTANTS.SUN_EMISSIVE_COLOR,
-    emissiveIntensity: CONSTANTS.SUN_EMISSIVE_INTENSITY,
-    emissiveMap: tex,
-  });
-  const sun = new THREE.Mesh(geom, mat);
+  const sun = new THREE.Mesh(geom, createSunMaterial(tex));
+  sun.add(createSunGlare());
   sun.userData = {
     ...(sun.userData || {}),
     isSelectable: true,
@@ -113,11 +110,8 @@ export async function createPlanetsAndOrbits(scene, loader, configs) {
       : CONSTANTS.PLANET_SEGMENTS;
     const planetHeightSegments = getPlanetHeightSegments(planetSegments);
     const geom = new THREE.SphereGeometry(dispR, planetSegments, planetHeightSegments);
-    const mat = createPlanetMaterial(cfg.textureUrl, loader);
-    if (mat) {
-      // Use a restrained environment response so planets keep some specular life.
-      mat.needsUpdate = true;
-    }
+    const surface = createSurfaceMaterial(cfg, cfg.textureUrl ? loadTexture(cfg.textureUrl, loader) : null);
+    const mat = surface.material;
     const mesh = new THREE.Mesh(geom, mat);
     // Only enable shadows for larger planets (performance optimization)
     const shouldHaveShadows = dispR > CONSTANTS.MIN_PLANET_RADIUS * 2;
@@ -131,6 +125,7 @@ export async function createPlanetsAndOrbits(scene, loader, configs) {
     mesh.userData.clickTarget = group;
     applyScaleModeProfile(mesh, planetScaleProfile);
     group.userData.planetMesh = mesh;
+    mesh.userData.detailMaps = surface.detailMaps;
     spinFrame.add(mesh);
     mesh.name = cfg.name + "_mesh";
 
@@ -153,33 +148,15 @@ export async function createPlanetsAndOrbits(scene, loader, configs) {
     }
 
     /* Earth cloud layer ------------------------------------------------ */
-    if (cfg.name === "Earth" && cfg.cloudTextureUrl) {
-      const cloudGeom = new THREE.SphereGeometry(
-        dispR * CONSTANTS.CLOUD_SCALE_FACTOR,
-        planetSegments,
-        planetHeightSegments
-      );
-      // The cloud map is grayscale coverage: use it as alpha on a white shell so
-      // clear sky stays transparent instead of tinting the surface dark.
-      const cloudTex = loadTexture(cfg.cloudTextureUrl, loader, undefined, THREE.NoColorSpace);
-      const cloudMat = new THREE.MeshPhongMaterial({
-        color: 0xffffff,
-        alphaMap: cloudTex,
-        transparent: true,
-        opacity: CONSTANTS.CLOUD_OPACITY,
-        depthWrite: false,
-        shininess: 5,
-        specular: 0x111111,
-      });
-      const clouds = new THREE.Mesh(cloudGeom, cloudMat);
-      clouds.raycast = () => {};
+    if (cfg.cloudTextureUrl) {
+      const clouds = createClouds(cfg, dispR, planetSegments, planetHeightSegments, mesh, surface);
       applyScaleModeProfile(clouds, planetScaleProfile);
       mesh.userData.cloudMesh = clouds;
       spinFrame.add(clouds);
     }
 
     /* Atmosphere shell ------------------------------------------------ */
-    const atmosphereShell = createAtmosphereShell(cfg, dispR, planetSegments, planetHeightSegments);
+    const atmosphereShell = createAtmosphere(cfg.name, dispR, planetSegments, planetHeightSegments);
     if (atmosphereShell) {
       applyScaleModeProfile(atmosphereShell, planetScaleProfile);
       mesh.userData.atmosphereMesh = atmosphereShell;
@@ -213,13 +190,7 @@ export async function createPlanetsAndOrbits(scene, loader, configs) {
     );
 
     /* Orbital plane (educational) ------------------------------------- */
-    const plane = createOrbitalPlaneBand(
-      cfg,
-      CONSTANTS.ORBIT_SCALE_FACTOR,
-      CONSTANTS.ORBIT_SEGMENTS,
-      0.96,
-      1.04
-    );
+    const plane = createOrbitalPlaneBand(cfg, CONSTANTS.ORBIT_SCALE_FACTOR, CONSTANTS.ORBIT_SEGMENTS);
     if (plane) {
       scene.add(plane);
     }
@@ -232,110 +203,6 @@ export async function createPlanetsAndOrbits(scene, loader, configs) {
   }
 
   return { planets, celestialBodies: allBodies };
-}
-
-/* ---------------------------------------------------------------------- */
-/*                         Atmosphere shells                              */
-/* ---------------------------------------------------------------------- */
-function createAtmosphereShell(cfg, planetR, widthSegments, heightSegments) {
-  const visual = resolveAtmosphereVisualConfig(cfg);
-  if (!visual) return null;
-
-  const atmosphereGeom = new THREE.SphereGeometry(
-    planetR * visual.scaleFactor,
-    widthSegments,
-    heightSegments
-  );
-  const atmosphereColor = new THREE.Color(visual.colorHex);
-  const emissive = atmosphereColor.clone().multiplyScalar(0.5 + visual.normalizedDensity * 0.35);
-  const atmosphereMat = new THREE.MeshPhongMaterial({
-    color: atmosphereColor,
-    emissive,
-    emissiveIntensity: visual.emissiveIntensity,
-    transparent: true,
-    opacity: visual.opacity,
-    side: THREE.DoubleSide,
-    depthWrite: false,
-    blending: THREE.AdditiveBlending,
-    shininess: 0,
-    specular: 0x000000,
-    toneMapped: false,
-  });
-
-  // WebGL limb approximation. Fade into the night hemisphere and away from
-  // grazing angles. WebGPU retains the standard lit material.
-  atmosphereMat.onBeforeCompile = (shader) => {
-    shader.vertexShader = "varying float sunlight;\n" + shader.vertexShader.replace(
-      "#include <project_vertex>",
-      `#include <project_vertex>
-       vec3 towardSun = normalize(-(viewMatrix * modelMatrix[3]).xyz + viewMatrix[3].xyz);
-       sunlight = smoothstep(-0.24, 0.45, dot(normalize(normalMatrix * normal), towardSun));`
-    );
-    shader.fragmentShader = "varying float sunlight;\n" + shader.fragmentShader.replace(
-      "#include <opaque_fragment>",
-      `float grazing = 1.0 - abs(dot(normalize(vViewPosition), normal));
-       float limb = pow(max(0.0, grazing), 2.2);
-       outgoingLight += diffuseColor.rgb * sunlight * (0.25 + 0.65 * limb);
-       diffuseColor.a *= limb * (0.02 + 1.85 * sunlight);
-       #include <opaque_fragment>`
-    );
-  };
-  const atmosphereMesh = new THREE.Mesh(atmosphereGeom, atmosphereMat);
-  atmosphereMesh.renderOrder = 2;
-  atmosphereMesh.raycast = () => {};
-  atmosphereMesh.userData = {
-    isAtmosphere: true,
-    bodyName: cfg?.name,
-    density: visual.density,
-  };
-  return atmosphereMesh;
-}
-
-function resolveAtmosphereVisualConfig(cfg) {
-  const atmosphere = cfg?.atmosphere;
-  if (!atmosphere?.exists) return null;
-
-  const baseDensityRaw = readFiniteNumber(atmosphere?.densityRelative ?? atmosphere?.density);
-  const tweak = CONSTANTS.PLANET_ATMOSPHERE_TWEAKS?.[cfg?.name] ?? null;
-  const tweakDensity = Number.isFinite(tweak?.densityMultiplier) ? tweak.densityMultiplier : 1;
-  const tweakScale = Number.isFinite(tweak?.scaleMultiplier) ? tweak.scaleMultiplier : 1;
-  const tweakOpacity = Number.isFinite(tweak?.opacityMultiplier) ? tweak.opacityMultiplier : 1;
-  const baseDensity = Number.isFinite(baseDensityRaw) ? baseDensityRaw : 0.22;
-  const density = clampNumber(
-    baseDensity * tweakDensity,
-    CONSTANTS.ATMOSPHERE_MIN_DENSITY,
-    CONSTANTS.ATMOSPHERE_MAX_DENSITY
-  );
-  const densityRange = CONSTANTS.ATMOSPHERE_MAX_DENSITY - CONSTANTS.ATMOSPHERE_MIN_DENSITY;
-  const normalizedDensity = clampNumber(
-    densityRange > 0 ? (density - CONSTANTS.ATMOSPHERE_MIN_DENSITY) / densityRange : 0,
-    0,
-    1
-  );
-  const scaleOffset =
-    THREE.MathUtils.lerp(
-      CONSTANTS.ATMOSPHERE_MIN_SCALE_OFFSET,
-      CONSTANTS.ATMOSPHERE_MAX_SCALE_OFFSET,
-      normalizedDensity
-    ) * tweakScale;
-  const opacity = clampNumber(
-    (0.05 + normalizedDensity * 0.27) * tweakOpacity,
-    CONSTANTS.ATMOSPHERE_MIN_OPACITY,
-    CONSTANTS.ATMOSPHERE_MAX_OPACITY
-  );
-
-  return {
-    colorHex: parseColorValue(atmosphere?.colorHex ?? atmosphere?.color, 0x8ea9ff),
-    density,
-    normalizedDensity,
-    opacity,
-    scaleFactor: 1 + scaleOffset * 0.58,
-    emissiveIntensity: THREE.MathUtils.lerp(
-      CONSTANTS.ATMOSPHERE_BASE_EMISSIVE_INTENSITY,
-      CONSTANTS.ATMOSPHERE_MAX_EMISSIVE_INTENSITY,
-      normalizedDensity
-    ),
-  };
 }
 
 /* ---------------------------------------------------------------------- */
@@ -353,20 +220,15 @@ async function createRings(cfg, planetR, group, loader, scaleProfile, planetMate
   const visual = resolveRingVisualConfig(cfg);
   if (!visual) return;
 
-  let texture = null;
-  if (visual.textureUrl) {
-    texture = loadTexture(visual.textureUrl, loader);
-    // U runs inner→outer edge once; repeating it would blend the two edges into a seam.
-    texture.wrapS = THREE.ClampToEdgeWrapping;
-    texture.wrapT = THREE.ClampToEdgeWrapping;
-  }
+  const texture = visual.textureUrl ? loadTexture(visual.textureUrl, loader) : createRingTexture(cfg, visual);
+  // U runs inner→outer edge once; repeating it would blend the two edges into a seam.
+  texture.wrapS = texture.wrapT = THREE.ClampToEdgeWrapping;
 
   const innerRadius = planetR * visual.innerRadiusFactor;
   const outerRadius = planetR * visual.outerRadiusFactor;
   const geom = createRingGeometry(innerRadius, outerRadius, visual.thetaSegments, visual.phiSegments);
   const mat = new THREE.MeshBasicMaterial({
     map: texture,
-    color: texture ? 0xffffff : visual.color,
     side: THREE.DoubleSide,
     transparent: true,
     opacity: visual.opacity,
@@ -374,7 +236,7 @@ async function createRings(cfg, planetR, group, loader, scaleProfile, planetMate
     toneMapped: false,
   });
   mat.alphaTest = visual.alphaTest;
-  shadeRingSystem(mat, planetMaterial, visual, planetR);
+  shadeRingSystem(mat, planetMaterial, visual, planetR, texture);
 
   const ring = new THREE.Mesh(geom, mat);
   ring.rotation.x = -Math.PI / 2;
@@ -387,14 +249,15 @@ async function createRings(cfg, planetR, group, loader, scaleProfile, planetMate
 
 // In planet radii, parallel rays from the Sun intersect a unit sphere and an
 // equatorial annulus. These soft WebGL shadows follow the pole in either size mode.
-function shadeRingSystem(ring, surface, visual, radius) {
-  const varying = "varying vec3 radial, toSun, pole;\n";
+function shadeRingSystem(ring, surface, visual, radius, texture) {
+  const varying = "varying vec3 radial, toSun, pole, toEye;\n";
   function vertex(shader, axis) {
     shader.uniforms.bodyRadius = { value: radius };
     shader.vertexShader = varying + "uniform float bodyRadius;\n" + shader.vertexShader.replace(
       "#include <project_vertex>", `#include <project_vertex>
         radial = mat3(modelMatrix) * position / (bodyRadius * length(modelMatrix[0].xyz));
         toSun = normalize(-modelMatrix[3].xyz);
+        toEye = cameraPosition - modelMatrix[3].xyz;
         pole = normalize(modelMatrix[${axis}].xyz);`);
   }
   ring.onBeforeCompile = shader => {
@@ -403,7 +266,11 @@ function shadeRingSystem(ring, surface, visual, radius) {
       float miss = length(cross(radial, toSun));
       float shade = step(dot(radial, toSun), 0.0) * (1.0 - smoothstep(0.97, 1.03, miss));
       float light = abs(dot(pole, toSun));
-      outgoingLight *= (0.82 + 0.52 * light) * (1.0 - 0.88 * shade);
+      // From the side facing away from the Sun, only light that leaks through shows:
+      // thin rings stay bright and dense ones turn dark.
+      float lit = step(0.0, dot(pole, toSun) * dot(pole, toEye));
+      float leaking = 0.42 + 0.7 * (1.0 - sampledDiffuseColor.a);
+      outgoingLight *= (1.35 + 0.7 * light) * (1.0 - 0.97 * shade) * mix(leaking, 1.0, lit);
       diffuseColor.a *= 0.78 + 0.22 * sqrt(light);
       #include <opaque_fragment>`);
   };
@@ -412,19 +279,42 @@ function shadeRingSystem(ring, surface, visual, radius) {
     shader.uniforms.innerRing = { value: visual.innerRadiusFactor };
     shader.uniforms.outerRing = { value: visual.outerRadiusFactor };
     shader.uniforms.ringOpacity = { value: visual.opacity };
-    shader.fragmentShader = varying + "uniform float innerRing, outerRing, ringOpacity;\n" +
+    shader.uniforms.ringMap = { value: texture };
+    shader.fragmentShader = varying + "uniform float innerRing, outerRing, ringOpacity;\nuniform sampler2D ringMap;\n" +
       shader.fragmentShader.replace("#include <opaque_fragment>", `
         float incidence = dot(pole, toSun);
         if (abs(incidence) > 0.002) {
           float t = -dot(pole, radial) / incidence;
           float r = length(radial + t * toSun);
-          float band = smoothstep(innerRing - 0.02, innerRing + 0.02, r)
-                     * (1.0 - smoothstep(outerRing - 0.02, outerRing + 0.02, r));
+          // The gaps between rings let sunlight through, so they show in the shadow.
+          float across = (r - innerRing) / (outerRing - innerRing);
+          float band = texture2D(ringMap, vec2(across, 0.5)).a * step(0.0, across) * step(across, 1.0);
           float day = smoothstep(0.0, 0.25, dot(radial, toSun));
-          if (t > 0.0) outgoingLight *= 1.0 - 0.54 * ringOpacity * band * day;
+          if (t > 0.0) outgoingLight *= 1.0 - 0.8 * ringOpacity * band * day;
         }
         #include <opaque_fragment>`);
   };
+}
+
+// Draws a ring system from its listed bands. Narrow ringlets are widened to stay visible.
+function createRingTexture(cfg, visual) {
+  const canvas = document.createElement("canvas");
+  canvas.width = 2048;
+  canvas.height = 1;
+  const context = canvas.getContext("2d");
+  const planetKm = cfg.actualRadius * CONSTANTS.EARTH_RADIUS_KM;
+  const span = visual.outerRadiusFactor - visual.innerRadiusFactor;
+  const place = (km) => (km / planetKm - visual.innerRadiusFactor) / span * canvas.width;
+  const [r, g, b] = new THREE.Color(visual.color).toArray().map((value) => Math.round(255 * value));
+  for (const [innerKm, outerKm, opacity] of cfg.rings?.bandsKm ?? []) {
+    const middle = place((innerKm + outerKm) / 2);
+    const width = Math.max(3, place(outerKm) - place(innerKm));
+    context.fillStyle = `rgba(${r}, ${g}, ${b}, ${opacity})`;
+    context.fillRect(middle - width / 2, 0, width, 1);
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
 }
 
 function resolveRingVisualConfig(cfg) {
@@ -570,10 +460,8 @@ function createMoonSystem(planetCfg, planetGroup, planetRadius, loader) {
   moonGroup.userData.parentPlanetName = planetCfg.name;
   const moonBodies = [];
   const planetSpinFrame = planetGroup?.userData?.spinFrameQuaternion ?? null;
-  const baseOrbitRadius =
-    Number.isFinite(planetRadius) && planetRadius > 0
-      ? planetRadius * 1.5
-      : CONSTANTS.MIN_MOON_RADIUS * 5;
+  const innerEdge = planetHasRings(planetCfg) ? resolveRingVisualConfig(planetCfg)?.outerRadiusFactor ?? 1 : 1;
+  const planetRadiusKm = resolveRadiusEarthRadii(planetCfg) * CONSTANTS.EARTH_RADIUS_KM;
 
   planetCfg.moons.forEach((m) => {
     // Size moons proportionally to their actual size and parent planet
@@ -591,10 +479,8 @@ function createMoonSystem(planetCfg, planetGroup, planetRadius, loader) {
 
     // Calculate orbit radius relative to planet center
     const orbitRadiusKm = readFiniteNumber(m.orbitRadiusKm);
-    const scaledOrbitOffset = Number.isFinite(orbitRadiusKm)
-      ? (orbitRadiusKm / 1e5) * CONSTANTS.MOON_ORBIT_SCALE_FACTOR
-      : 0;
-    const orbitR = baseOrbitRadius + (Number.isFinite(scaledOrbitOffset) ? scaledOrbitOffset : 0);
+    const distanceInRadii = Math.max(innerEdge, orbitRadiusKm / planetRadiusKm);
+    const orbitR = planetRadius * innerEdge * (distanceInRadii / innerEdge) ** CONSTANTS.MOON_DISTANCE_COMPRESSION;
 
     const moonSegments = CONSTANTS.ENABLE_LOD
       ? CONSTANTS.MOON_SEGMENTS
@@ -611,20 +497,7 @@ function createMoonSystem(planetCfg, planetGroup, planetRadius, loader) {
       tex = loadTexture(texturePath, loader);
     }
 
-    const mat = new THREE.MeshPhongMaterial({
-      map: tex,
-      color: tex ? 0xffffff : 0xcccccc, // Light grey if no texture
-      shininess: 0,
-      specular: 0x000000,
-    });
-
-    // If texture exists, use it as emissive map with low intensity for 10% brightness boost
-    if (tex) {
-      mat.emissiveMap = tex;
-      mat.emissive = new THREE.Color(0xffffff);
-      mat.emissiveIntensity = 0.025;
-    }
-    mat.needsUpdate = true;
+    const { material: mat, detailMaps } = createSurfaceMaterial(m, tex);
     const moon = new THREE.Mesh(geom, mat);
 
     // Moons don't cast shadows but can receive them
@@ -678,6 +551,7 @@ function createMoonSystem(planetCfg, planetGroup, planetRadius, loader) {
       Math.abs(Math.abs(rotationPeriod) - Math.abs(orbitalPeriod)) < 1e-6;
 
     moon.userData = {
+      detailMaps,
       isSelectable: true,
       name: m.name,
       type: "moon",
@@ -758,118 +632,6 @@ function createMoonSystem(planetCfg, planetGroup, planetRadius, loader) {
 
   planetGroup.add(moonGroup);
   return { moonSystemGroup: moonGroup, moonBodies };
-}
-
-/* ---------------------------------------------------------------------- */
-/*                         Orbital plane helper                           */
-/* ---------------------------------------------------------------------- */
-function createOrbitalPlaneBand(cfg, scaleFactor, segments, innerScale = 0.96, outerScale = 1.04) {
-  const semiMajor = readFiniteNumber(cfg?.orbitRadiusAU);
-  const segmentCount = Number.isFinite(segments) ? Math.floor(segments) : 0;
-  const scale = readFiniteNumber(scaleFactor);
-  if (!Number.isFinite(semiMajor) || semiMajor <= 0 || segmentCount < 3 || !Number.isFinite(scale)) {
-    return null;
-  }
-
-  const eccentricityRaw = readFiniteNumber(cfg?.info?.orbitalEccentricity);
-  const eccentricity = Math.max(0, Math.min(0.99, Number.isFinite(eccentricityRaw) ? eccentricityRaw : 0));
-  const inclinationDeg = readFiniteNumber(cfg?.kepler?.inclinationDeg ?? cfg?.info?.orbitalInclinationDeg);
-  const ascNodeDeg = readFiniteNumber(cfg?.kepler?.longAscNodeDeg);
-  const argPeriDeg = readFiniteNumber(cfg?.kepler?.argPeriapsisDeg);
-  const inclination = (Number.isFinite(inclinationDeg) ? inclinationDeg : 0) * THREE.MathUtils.DEG2RAD;
-  const ascNode = (Number.isFinite(ascNodeDeg) ? ascNodeDeg : 0) * THREE.MathUtils.DEG2RAD;
-  const argPeri = (Number.isFinite(argPeriDeg) ? argPeriDeg : 0) * THREE.MathUtils.DEG2RAD;
-  const innerBandScale = Number.isFinite(innerScale) ? innerScale : 0.96;
-  const outerBandScale = Number.isFinite(outerScale) ? outerScale : 1.04;
-
-  const vertexCount = (segmentCount + 1) * 2;
-  const positions = new Float32Array(vertexCount * 3);
-  const indices = new Uint32Array(segmentCount * 6);
-
-  const cosΩ = Math.cos(ascNode);
-  const sinΩ = Math.sin(ascNode);
-  const cosi = Math.cos(inclination);
-  const sini = Math.sin(inclination);
-
-  const tmp = new THREE.Vector3();
-  let posIndex = 0;
-
-  for (let k = 0; k <= segmentCount; k++) {
-    const M = (k / segmentCount) * Math.PI * 2;
-    const E = eccentricAnomaly(M, eccentricity);
-    const nu = trueAnomaly(E, eccentricity);
-    const r = radius(semiMajor, eccentricity, nu);
-    if (!Number.isFinite(E) || !Number.isFinite(nu) || !Number.isFinite(r)) {
-      return null;
-    }
-
-    // Position in orbital plane (argument of latitude u = ν + ω)
-    const u = nu + argPeri;
-    const cosu = Math.cos(u);
-    const sinu = Math.sin(u);
-
-    // Convert to J2000 ecliptic coordinates, then map to scene (Y = ecliptic north)
-    const x_ecl = r * (cosΩ * cosu - sinΩ * sinu * cosi);
-    const y_ecl = r * (sinΩ * cosu + cosΩ * sinu * cosi);
-    const z_ecl = r * (sinu * sini);
-    if (!Number.isFinite(x_ecl) || !Number.isFinite(y_ecl) || !Number.isFinite(z_ecl)) {
-      return null;
-    }
-
-    tmp.set(x_ecl, z_ecl, y_ecl).multiplyScalar(scale);
-
-    const inner = tmp.clone().multiplyScalar(innerBandScale);
-    const outer = tmp.clone().multiplyScalar(outerBandScale);
-    if (
-      !Number.isFinite(inner.x) ||
-      !Number.isFinite(inner.y) ||
-      !Number.isFinite(inner.z) ||
-      !Number.isFinite(outer.x) ||
-      !Number.isFinite(outer.y) ||
-      !Number.isFinite(outer.z)
-    ) {
-      return null;
-    }
-
-    positions[posIndex++] = inner.x;
-    positions[posIndex++] = inner.y;
-    positions[posIndex++] = inner.z;
-    positions[posIndex++] = outer.x;
-    positions[posIndex++] = outer.y;
-    positions[posIndex++] = outer.z;
-  }
-
-  let idx = 0;
-  for (let k = 0; k < segmentCount; k++) {
-    const i0 = k * 2;
-    const i1 = i0 + 1;
-    const i2 = i0 + 2;
-    const i3 = i0 + 3;
-    indices[idx++] = i0;
-    indices[idx++] = i2;
-    indices[idx++] = i1;
-    indices[idx++] = i2;
-    indices[idx++] = i3;
-    indices[idx++] = i1;
-  }
-
-  const geom = new THREE.BufferGeometry();
-  geom.setAttribute("position", new THREE.BufferAttribute(positions, 3));
-  geom.setIndex(new THREE.BufferAttribute(indices, 1));
-  geom.computeVertexNormals();
-
-  const mat = new THREE.MeshBasicMaterial({
-    color: 0x4aa3ff,
-    transparent: true,
-    opacity: 0.045,
-    side: THREE.DoubleSide,
-    depthWrite: false,
-    depthTest: true,
-  });
-
-  const mesh = new THREE.Mesh(geom, mat);
-  mesh.userData = { isOrbitalPlane: true, bodyName: cfg.name };
-  return mesh;
 }
 
 /* ---------------------------------------------------------------------- */

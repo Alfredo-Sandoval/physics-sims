@@ -38,6 +38,7 @@ function applyScaleModeToScene(scene, mode) {
     if (!Number.isFinite(scale)) return;
     object.scale.setScalar(scale);
   });
+  getState().asteroidBelt?.userData.setRelativeSizes(mode === SCALE_MODE_RELATIVE);
 
   scene.traverse((object) => {
     const ud = object.userData;
@@ -110,7 +111,8 @@ function setupNavigation(planetConfigs, selectable, layers) {
     const tracking = Boolean(selected && getFollowTarget() === selected);
     motion.hidden = !selected || selected.userData.type === "star";
     const lunar = selected?.userData.type === "moon" || getState().systemView;
-    motion.textContent = lunar ? "Illustrative moon orbits and spin" : "Illustrative spin";
+    motion.textContent = lunar ? "Illustrative moon orbits and spin"
+      : selected?.userData.type === "asteroid" ? "Illustrative surface and spin" : "Illustrative spin";
     follow.disabled = !selected;
     const action = tracking ? "Following" : "Follow";
     follow.querySelector("span").textContent = action;
@@ -183,7 +185,7 @@ function setupDropdowns(planetConfigs, selectable) {
       moonNav.disabled = true;
       const defaultOpt = document.createElement("option");
       defaultOpt.value = "";
-      defaultOpt.textContent = planetName === "Sun" || planetName === "Mercury" || planetName === "Venus"
+      defaultOpt.textContent = planetName
         ? "-- No moons --"
         : "-- Select a planet first --";
       moonNav.appendChild(defaultOpt);
@@ -220,7 +222,7 @@ function setupCameraPresets(planetConfigs) {
     const halfFov = Math.atan(Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * Math.min(1, camera.aspect));
     return radius / Math.sin(halfFov) * 1.12;
   };
-  const setCameraView = (position, { keepSelection = false } = {}) => {
+  const setCameraView = (position, { keepSelection = false, target = new THREE.Vector3() } = {}) => {
     const camera = getCamera();
     const controlsRef = getControls();
     if (!camera || !controlsRef) return;
@@ -235,7 +237,7 @@ function setupCameraPresets(planetConfigs) {
     camera.up.set(0, 1, 0);
     camera.near = 0.1;
     camera.updateProjectionMatrix();
-    controlsRef.target.set(0, 0, 0);
+    controlsRef.target.copy(target);
     controlsRef.update();
     controlsRef.enableDamping = damping;
   };
@@ -275,61 +277,12 @@ function setupCameraPresets(planetConfigs) {
     setCameraView(new THREE.Vector3(0, distance, distance * 2e-6), { keepSelection: true });
   }
   listen(document.getElementById("topDownBtn"), "click", () => topDown());
-  return { inner, topDown };
-}
-
-function highlightBelt(asteroidBelt, asteroidBeltHighlighted) {
-  // The belt switches representation as the camera moves. Tint all levels together.
-  asteroidBelt.userData.highlighted = asteroidBeltHighlighted;
-  const impostor = asteroidBelt.getObjectByName("AsteroidBeltImpostor");
-  if (impostor && impostor.material) {
-    if (asteroidBeltHighlighted) {
-      impostor.material.color.setHex(0xff8c42);
-      impostor.material.opacity = 0.07;
-    } else {
-      impostor.material.color.setHex(0x88837a);
-      impostor.material.opacity = 0.16;
-    }
+  function fit(center, radius) {
+    const camera = getCamera();
+    const offset = new THREE.Vector3(0.6, 1.5, 1).normalize().multiplyScalar(getFitDistance(camera, radius));
+    setCameraView(offset.add(center), { target: center });
   }
-
-  // Toggle emissive glow on all asteroid materials
-  if (asteroidBelt.userData?.materials) {
-    asteroidBelt.userData.materials.forEach((material) => {
-      if (asteroidBeltHighlighted) {
-        material.emissive.setHex(0x8b4513);
-        material.emissiveIntensity = 0.4;
-      } else {
-        material.emissive.setHex(0x000000);
-        material.emissiveIntensity = 0;
-      }
-    });
-  }
-
-  const dustMaterial = asteroidBelt.userData?.dustMaterial;
-  if (dustMaterial) {
-    dustMaterial.color.setHex(asteroidBeltHighlighted ? 0xffc375 : 0xffffff);
-    dustMaterial.opacity = asteroidBeltHighlighted ? 0.95 : 0.35;
-    dustMaterial.size = asteroidBeltHighlighted ? 3.2 : 1.2;
-    if (dustMaterial.sizeAttenuation === asteroidBeltHighlighted) {
-      dustMaterial.sizeAttenuation = !asteroidBeltHighlighted;
-      dustMaterial.needsUpdate = true;
-    }
-  }
-
-  // Toggle glow on named asteroids
-  if (asteroidBelt.userData?.namedAsteroids) {
-    asteroidBelt.userData.namedAsteroids.forEach((asteroid) => {
-      if (asteroid.material) {
-        if (asteroidBeltHighlighted) {
-          asteroid.material.emissive.setHex(0xff8c42);
-          asteroid.material.emissiveIntensity = 0.7;
-        } else {
-          asteroid.material.emissive.setHex(0x000000);
-          asteroid.material.emissiveIntensity = 0;
-        }
-      }
-    });
-  }
+  return { inner, topDown, fit };
 }
 
 function setupLayers(scene) {
@@ -358,15 +311,16 @@ function setupLayers(scene) {
   }
   function set(next) {
     if (belt) {
-      if (state?.belt !== next.belt) belt.userData.lastUpdateMs = 0;
       belt.visible = next.belt;
-      if (state?.highlight !== next.highlight) highlightBelt(belt, next.highlight);
+      for (const body of belt.userData.named) body.visible = next.belt;
+      if (state?.highlight !== next.highlight) belt.userData.setHighlighted(next.highlight);
     }
     if (state?.shadows !== next.shadows) {
       renderer.shadowMap.enabled = next.shadows;
       renderer.shadowMap.needsUpdate = true;
     }
     state = { ...next };
+    if (!state.belt && getSelectedObject()?.userData.type === "asteroid") deselectObject();
     for (const plane of planes) plane.visible = state.planes;
     syncPaths();
     setLabelVisibility(state.planetLabels, state.moonLabels);
@@ -381,7 +335,11 @@ function setupLayers(scene) {
   }
   set({ orbits: true, planetLabels: true, moonLabels: false, belt: Boolean(belt?.visible),
     highlight: false, planes: false, shadows: false });
-  listen(window, "solar-system:selection-changed", syncPaths);
+  listen(window, "solar-system:selection-changed", ({ detail }) => {
+    // Searching for Ceres with the belt hidden brings the belt back.
+    if (detail.type === "asteroid" && !state.belt) set({ ...state, belt: true });
+    syncPaths();
+  });
   for (const [key, [id]] of Object.entries(buttons)) {
     listen(document.getElementById(id), "click", () => set({ ...state, [key]: !state[key] }));
   }

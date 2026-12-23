@@ -38,7 +38,9 @@ export function setupPointerEvents(scene, camera, renderer, selectable) {
     const isTap = press?.id === event.pointerId && !press.dragged;
     activePointers.delete(event.pointerId);
     press = null;
-    if (isTap) clickHandler(event);
+    if (!isTap) return;
+    const label = document.elementFromPoint(event.clientX, event.clientY)?.closest(".planet-label");
+    if (label) label.click(); else clickHandler(event);
   };
   pointerCancelHandler = (event) => {
     activePointers.delete(event.pointerId);
@@ -63,7 +65,7 @@ export function setupPointerEvents(scene, camera, renderer, selectable) {
     let tgt = null;
     for (const hit of hits) {
       const obj = hit.object;
-      if (!obj.isMesh) continue;
+      if (!obj.isMesh || !obj.visible) continue;
 
       if (obj.userData?.clickTarget?.userData?.isSelectable) {
         tgt = obj.userData.clickTarget;

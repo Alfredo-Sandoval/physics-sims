@@ -57,7 +57,8 @@
       "albedoGeometric": 0.106,
       "rotationPeriodDays": 58.6462
     },
-    "textureUrl": "mercury.jpg",
+    "textureUrl": "mercury_messenger.webp",
+    "surfaceMaps": { "normal": "detail/mercury_normal.webp" },
     "ephemeris": {
       "frame": "Ecliptic of J2000.0",
       "center": "Sun (10)",
@@ -6666,7 +6667,8 @@
       "frame": "ICRF J2000 north pole",
       "source": "IAU WGCCRE"
     },
-    "textureUrl": "venus.jpg",
+    "textureUrl": "venus_clouds.webp",
+    "textureNote": "Venus is a nearly blank cream in visible light. The faint cloud streaks are drawn, not mapped.",
     "atmosphere": {
       "exists": true,
       "color": "#fff7d6",
@@ -13319,8 +13321,9 @@
       "frame": "ICRF J2000 north pole",
       "source": "IAU WGCCRE"
     },
-    "textureUrl": "earth.jpg",
-    "cloudTextureUrl": "earth_clouds.png",
+    "textureUrl": "earth_bluemarble.webp",
+    "surfaceMaps": { "night": "detail/earth_night.webp", "water": "detail/earth_water.webp" },
+    "cloudTextureUrl": "earth_cloudcover.webp",
     "atmosphere": {
       "exists": true,
       "color": "#6b8cff",
@@ -13344,7 +13347,8 @@
         "periapsisPrecessionDegPerDay": 0.1643573,
         "elementsNote": "Mean elements at the simulation epoch (Meeus), J2000 ecliptic; the Sun drives the node and perigee rates",
         "orbitReference": "ecliptic",
-        "textureUrl": "Moon_JPG_Collection/moon.jpg"
+        "textureUrl": "Moon_JPG_Collection/moon_lroc.webp",
+        "surfaceMaps": { "normal": "detail/moon_normal.webp" }
       }
     ],
     "kepler": {
@@ -19993,7 +19997,8 @@
       "frame": "ICRF J2000 north pole",
       "source": "IAU WGCCRE"
     },
-    "textureUrl": "mars.jpg",
+    "textureUrl": "mars_viking.webp",
+    "surfaceMaps": { "normal": "detail/mars_normal.webp" },
     "atmosphere": {
       "exists": true,
       "color": "#d09470",
@@ -26671,7 +26676,7 @@
       "frame": "ICRF J2000 north pole",
       "source": "IAU WGCCRE"
     },
-    "textureUrl": "jupiter.jpg",
+    "textureUrl": "jupiter_cassini.webp",
     "atmosphere": {
       "exists": true,
       "color": "#f0e8d8",
@@ -26766,11 +26771,15 @@
       "Jupiter has 97 known moons in the JPL satellites list."
     ],
     "rings": {
-      "textureUrl": "saturn_ring.png",
       "tiltDeg": 3.13,
-      "innerRadiusFactor": 1.38,
-      "outerRadiusFactor": 1.82,
-      "opacity": 0.25
+      "innerRadiusFactor": 1.4,
+      "outerRadiusFactor": 1.81,
+      "opacity": 1,
+      "color": "#b59a80",
+      "bandsKm": [
+        [100000, 122400, 0.012],
+        [122400, 129100, 0.05]
+      ]
     },
     "ephemeris": {
       "frame": "Ecliptic of J2000.0",
@@ -40226,11 +40235,23 @@
       "albedoGeometric": 0.51
     },
     "rings": {
-      "textureUrl": "saturn_ring.png",
       "tiltDeg": 97.77,
-      "innerRadiusFactor": 1.64,
-      "outerRadiusFactor": 2,
-      "opacity": 0.3
+      "innerRadiusFactor": 1.62,
+      "outerRadiusFactor": 2.02,
+      "opacity": 1,
+      "color": "#8c8a88",
+      "bandsKm": [
+        [41822, 41852, 0.18],
+        [42219, 42249, 0.18],
+        [42556, 42586, 0.18],
+        [44713, 44723, 0.3],
+        [45656, 45666, 0.3],
+        [47160, 47190, 0.18],
+        [47612, 47642, 0.25],
+        [48285, 48315, 0.25],
+        [50008, 50038, 0.1],
+        [51120, 51178, 0.62]
+      ]
     },
     "ephemeris": {
       "frame": "Ecliptic of J2000.0",
@@ -46840,10 +46861,11 @@
       "frame": "ICRF J2000 north pole",
       "source": "IAU WGCCRE"
     },
-    "textureUrl": "neptune.jpg",
+    "textureUrl": "neptune_natural.webp",
+    "textureNote": "Recolored to the pale blue of reprocessed Voyager 2 images, with lower cloud contrast.",
     "atmosphere": {
       "exists": true,
-      "color": "#4b70dd",
+      "color": "#9cc6ea",
       "density": 0.3
     },
     "moons": [
@@ -46894,11 +46916,18 @@
       "albedoGeometric": 0.41
     },
     "rings": {
-      "textureUrl": "saturn_ring.png",
       "tiltDeg": 28.32,
-      "innerRadiusFactor": 1.76,
-      "outerRadiusFactor": 2.26,
-      "opacity": 0.2
+      "innerRadiusFactor": 1.64,
+      "outerRadiusFactor": 2.56,
+      "opacity": 1,
+      "color": "#8f8580",
+      "bandsKm": [
+        [41000, 43000, 0.03],
+        [53143, 53257, 0.14],
+        [53257, 57200, 0.02],
+        [57150, 57250, 0.04],
+        [62880, 62980, 0.16]
+      ]
     },
     "ephemeris": {
       "frame": "Ecliptic of J2000.0",

@@ -1,9 +1,9 @@
 import * as CONSTANTS from "../core/config.js";
+import { getResumeSpeed } from "./playback.js";
 let scaleBar;
-let speedSpan, speedRate, dayCounter, datePicker, epochLabel, frameLabel;
+let dayCounter, datePicker, epochLabel, frameLabel, clockTime;
 let propagationMode, ephemerisSource, ephemerisRange;
 let lastDisplayedDay = null;
-let lastDisplayedSpeed = null;
 const dateFormatter = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 let simulationEpochMs = null; // epoch timestamp in ms for date computation
 let ephemerisMinJD = null;
@@ -11,8 +11,7 @@ let ephemerisMaxJD = null;
 
 export function initTelemetry() {
   scaleBar = document.getElementById("scaleBar");
-  speedSpan = document.getElementById("speedValue");
-  speedRate = document.getElementById("speedRate");
+  clockTime = document.getElementById("clockTime");
   dayCounter = document.getElementById("dayCounter");
   datePicker = document.getElementById("datePicker");
   epochLabel = document.getElementById("epochLabel");
@@ -68,7 +67,7 @@ export function setEphemerisMetadata({ source, minJD, maxJD } = {}) {
 export function propagationLabel(jd) {
   const inRange = Number.isFinite(ephemerisMinJD) && Number.isFinite(ephemerisMaxJD) &&
     jd >= ephemerisMinJD && jd <= ephemerisMaxJD;
-  return inRange ? "Horizons ephemeris" : "Kepler approximation";
+  return inRange ? "Horizons ephemeris" : "JPL mean elements";
 }
 
 function updatePropagationMode(days) {
@@ -83,6 +82,7 @@ export function updateDayCounter(days) {
   const timestamp = (simulationEpochMs ?? 0) + days * 86400000;
   const day = simulationEpochMs !== null ? Math.floor(timestamp / 86400000) : Math.floor(days);
   updatePropagationMode(days);
+  updateClockTime(timestamp);
   if (!dayCounter || day === lastDisplayedDay) return;
   lastDisplayedDay = day;
   dayCounter.textContent = simulationEpochMs !== null
@@ -94,11 +94,14 @@ export function updateDayCounter(days) {
   }
 }
 
-export function updateUIDisplay(simSpeed) {
-  if (simSpeed === lastDisplayedSpeed) return;
-  lastDisplayedSpeed = simSpeed;
-  if (speedSpan) speedSpan.textContent = `${simSpeed.toFixed(1)}×`;
-  if (speedRate) speedRate.textContent = CONSTANTS.formatSimulationRate(simSpeed);
+// The hour only helps once a day lasts longer than a second.
+function updateClockTime(timestamp) {
+  if (!clockTime) return;
+  const slow = simulationEpochMs !== null && Math.abs(getResumeSpeed()) * CONSTANTS.DAYS_PER_SIM_SECOND_AT_1X < 0.999;
+  if (clockTime.hidden === slow) clockTime.hidden = !slow;
+  if (!slow) return;
+  const text = new Date(Math.floor(timestamp / 600000) * 600000).toISOString().slice(11, 16) + " UTC";
+  if (clockTime.textContent !== text) clockTime.textContent = text;
 }
 
 // Only the plane through the orbit pivot has this scale. A body's radius and
@@ -124,8 +127,8 @@ export function updateScaleBar({ camera, controls, followTarget, systemView }) {
 
 export function cleanupTelemetry() {
   scaleBar = null;
-  speedSpan = speedRate = dayCounter = datePicker = epochLabel = frameLabel = null;
+  dayCounter = datePicker = epochLabel = frameLabel = clockTime = null;
   propagationMode = ephemerisSource = ephemerisRange = null;
   ephemerisMinJD = ephemerisMaxJD = simulationEpochMs = null;
-  lastDisplayedDay = lastDisplayedSpeed = null;
+  lastDisplayedDay = null;
 }

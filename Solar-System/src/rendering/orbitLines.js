@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import * as CONSTANTS from "../core/config.js";
-import { eccentricAnomaly, trueAnomaly, radius } from "../simulation/kepler.js";
+import { meanElementsAt, orbitPoint } from "../simulation/meanElements.js";
 import { eclipticToScene } from "../simulation/frames.js";
 import { warn as logWarn } from "../core/logger.js";
 
@@ -26,9 +26,7 @@ export function createOrbitLine(cfg, scaleFactor, colour, segments, parent) {
   const elements = getOrbitElements(cfg);
   if (!elements) return null;
 
-  const points = buildOrbitPoints(elements, segmentCount, scale, cfg?.name ?? "unknown");
-  if (!points) return null;
-
+  const points = buildOrbitPoints(elements, segmentCount, scale);
   const geom = new THREE.BufferGeometry().setFromPoints(points);
   const style = resolveOrbitLineStyle(cfg, elements.a, colour);
   const mat = new THREE.LineBasicMaterial({
@@ -43,63 +41,57 @@ export function createOrbitLine(cfg, scaleFactor, colour, segments, parent) {
     isOrbitLine: true,
     orbitClass: style.orbitClass,
     orbitDistanceAU: elements.a,
+    bodyName: cfg.name,
   };
   if (parent) parent.add(line);
   return line;
 }
 
+// Planets run on JPL mean elements outside the Horizons samples, so their lines do too.
 function getOrbitElements(cfg) {
+  const mean = meanElementsAt(cfg?.name, cfg?.kepler?.epochJD);
+  if (mean) return mean;
+
   const semiMajor = Number(cfg?.orbitRadiusAU);
   if (!Number.isFinite(semiMajor) || semiMajor <= 0) {
     logWarn("OrbitLine", `Skipping for ${cfg?.name ?? "unknown"}: invalid semi-major axis ${semiMajor}`);
     return null;
   }
-
-  const eccentricityRaw = Number(cfg?.info?.orbitalEccentricity ?? 0);
-  const inclinationRaw = Number(cfg?.kepler?.inclinationDeg ?? cfg?.info?.orbitalInclinationDeg ?? 0);
-  const ascNodeRaw = Number(cfg?.kepler?.longAscNodeDeg ?? 0);
-  const argPeriRaw = Number(cfg?.kepler?.argPeriapsisDeg ?? 0);
+  const finite = (value) => (Number.isFinite(Number(value)) ? Number(value) : 0);
   return {
     a: semiMajor,
-    e: Math.max(0, Math.min(0.99, Number.isFinite(eccentricityRaw) ? eccentricityRaw : 0)),
-    i: (Number.isFinite(inclinationRaw) ? inclinationRaw : 0) * THREE.MathUtils.DEG2RAD,
-    Ω: (Number.isFinite(ascNodeRaw) ? ascNodeRaw : 0) * THREE.MathUtils.DEG2RAD,
-    ω: (Number.isFinite(argPeriRaw) ? argPeriRaw : 0) * THREE.MathUtils.DEG2RAD,
+    e: Math.max(0, Math.min(0.99, finite(cfg?.info?.orbitalEccentricity))),
+    i: finite(cfg?.kepler?.inclinationDeg ?? cfg?.info?.orbitalInclinationDeg) * THREE.MathUtils.DEG2RAD,
+    Ω: finite(cfg?.kepler?.longAscNodeDeg) * THREE.MathUtils.DEG2RAD,
+    ω: finite(cfg?.kepler?.argPeriapsisDeg) * THREE.MathUtils.DEG2RAD,
   };
 }
 
-function buildOrbitPoints(elements, segmentCount, scale, bodyName) {
-  const points = [];
-  for (let k = 0; k <= segmentCount; k++) {
-    const M = (k / segmentCount) * 2 * Math.PI;
-    const E = eccentricAnomaly(M, elements.e);
-    const nu = trueAnomaly(E, elements.e);
-    const r = radius(elements.a, elements.e, nu);
-    if (!Number.isFinite(E) || !Number.isFinite(nu) || !Number.isFinite(r)) {
-      logWarn("OrbitLine", `Skipping for ${bodyName}: non-finite orbital solution`);
-      return null;
-    }
+function buildOrbitPoints(elements, segmentCount, scale) {
+  return Array.from({ length: segmentCount }, (_, k) => {
+    const { x, y, z } = orbitPoint(elements, (k / segmentCount) * 2 * Math.PI);
+    return eclipticToScene(x, y, z, new THREE.Vector3()).multiplyScalar(scale);
+  });
+}
 
-    const u = nu + elements.ω;
-    const cosu = Math.cos(u);
-    const sinu = Math.sin(u);
-    const cosO = Math.cos(elements.Ω);
-    const sinO = Math.sin(elements.Ω);
-    const cosi = Math.cos(elements.i);
-    const sini = Math.sin(elements.i);
-    const xEcl = r * (cosO * cosu - sinO * sinu * cosi);
-    const yEcl = r * (sinO * cosu + cosO * sinu * cosi);
-    const zEcl = r * (sinu * sini);
-    const x = xEcl * scale;
-    const y = yEcl * scale;
-    const z = zEcl * scale;
-    if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) {
-      logWarn("OrbitLine", `Skipping for ${bodyName}: non-finite orbit vertex`);
-      return null;
-    }
-    points.push(eclipticToScene(x, y, z, new THREE.Vector3()));
+/** A translucent band along a planet's orbit, spanning the plane it moves in. */
+export function createOrbitalPlaneBand(cfg, scale, segmentCount, inner = 0.96, outer = 1.04) {
+  const elements = getOrbitElements(cfg);
+  if (!elements) return null;
+  const vertices = buildOrbitPoints(elements, segmentCount, scale)
+    .flatMap((point) => [point.clone().multiplyScalar(inner), point.multiplyScalar(outer)]);
+  const indices = [];
+  for (let k = 0; k < segmentCount; k++) {
+    const a = 2 * k, b = 2 * ((k + 1) % segmentCount);
+    indices.push(a, b, a + 1, b, b + 1, a + 1);
   }
-  return points;
+  const geometry = new THREE.BufferGeometry().setFromPoints(vertices);
+  geometry.setIndex(indices);
+  const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({
+    color: 0x4aa3ff, transparent: true, opacity: 0.045, side: THREE.DoubleSide, depthWrite: false,
+  }));
+  mesh.userData = { isOrbitalPlane: true, bodyName: cfg.name };
+  return mesh;
 }
 
 function resolveOrbitLineStyle(cfg, semiMajorAU, baseColor) {

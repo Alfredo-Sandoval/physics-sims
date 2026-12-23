@@ -4,7 +4,6 @@ import * as UI from "../ui/index.js";
 import { setupUIControls, cleanupControls } from "../ui/controls.js";
 import { setupPointerEvents, cleanupPointerListeners, setupZoomDetection, cleanupZoomDetectionListeners } from "../navigation/pointer.js";
 import { setupKeyboardShortcuts, cleanupKeyboardShortcuts } from "../navigation/keyboard.js";
-import { disposeBeltWorker } from "../simulation/beltWorkerClient.js";
 import { ShadowManager } from "../rendering/shadows.js";
 import { createStarfield } from "../rendering/starfield.js";
 import { createSun, createPlanetsAndOrbits } from "../rendering/bodies.js";
@@ -13,20 +12,22 @@ import { createKuiperBelt } from "../rendering/belts/kuiperBelt.js";
 import { clearTextureCache } from "../rendering/textures.js";
 import { onResize, offResize } from "../core/viewport.js";
 import { setScene, setCamera, setRenderer, setControls, setClock, setPlanets, setCelestialBodies,
-  setMoons, setSun, setAsteroidBelt, setSimulationSpeed, setSimulatedDays, getMoons, resetState } from "../core/state.js";
+  setMoons, setSun, setAsteroidBelt, getAsteroidBelt, setSimulationSpeed, setSimulatedDays, getMoons, resetState } from "../core/state.js";
 import { emit, clearListeners as clearEventListeners } from "../core/events.js";
 import { debug as logDebug, info as logInfo, warn as logWarn, error as logError } from "../core/logger.js";
 import { initTextureLoader } from "../rendering/textures.js";
 import { PerformanceTuner } from "../rendering/quality.js";
 import { createRendererWithFallback } from "../rendering/renderer.js";
 import { loadPlanetData } from "../simulation/catalog.js";
-import { createOrbitWorkerClient } from "../simulation/orbitWorkerClient.js";
+import { loadAsteroids } from "../simulation/asteroids.js";
 import { startAnimationLoop } from "./renderLoop.js";
 import { createJupiterTrojans } from "../rendering/belts/trojans.js";
 import { setupDatePicker } from "../ui/dateControl.js";
 import { setupViewTools } from "../ui/viewTools.js";
 import { initLearningTools } from "../ui/learningTools.js";
 import { setupExplorer } from "../ui/explore.js";
+import { setupBeltGraph } from "../ui/beltGraph.js";
+import { setupFlightView } from "../ui/flightView.js";
 import { showLoadingScreen, showErrorMessage, clearErrorMessage } from "../ui/appStatus.js";
 import { setupPlanetDropdown } from "../ui/planetDropdown.js";
 import { createFrameTimer, checkMemoryUsage, MEMORY_CHECK_INTERVAL } from "./timing.js";
@@ -59,9 +60,10 @@ let stopAnimationLoop = null;
 let cleanupDateControl;
 let learningTools;
 let cleanupExplorer;
+let flightView;
+let beltGraph = null;
 let cleanupViewTools;
 
-let orbitWorker;
 
 /* ---------------------------------------------------------------------- */
 /*                            Initialization                              */
@@ -87,15 +89,16 @@ export async function init() {
     ({ planetConfigs, simulationEpochJD, simulationEpochDateUtc, simulationEpochLabel,
       simulationFrameLabel, ephemerisMinJD, ephemerisMaxJD } = await loadPlanetData());
     logInfo("Init", "planet JSON loaded");
+    // Downloads beside the textures. The rest of the app works without it.
+    const asteroidCatalog = CONSTANTS.ASTEROID_BELT_ENABLED && loadAsteroids(simulationEpochJD).catch((error) => {
+      logError("AsteroidBelt", "Could not load the asteroid catalog; the belt is unavailable", error);
+      return null;
+    });
 
     /* Clock & texture loader */
     clock = createFrameTimer();
     textureLoader = initTextureLoader();
     setClock(clock);
-
-    /* Initialize simulation worker for multithreading */
-    orbitWorker = createOrbitWorkerClient({ simulationEpochJD, simulationEpochDateUtc });
-    orbitWorker.initialize();
 
     /* Scene / camera / renderer */
     scene = SceneSetup.setupScene();
@@ -156,9 +159,6 @@ export async function init() {
     setPlanets(planets);
     setCelestialBodies(celestialBodies);
 
-    // Initialize worker with static data and buffers once planets exist
-    orbitWorker.initializePlanets(planets);
-
     /* Jupiter Trojans (needs planets to be created first) */
     if (CONSTANTS.JUPITER_TROJANS_ENABLED) {
       logInfo("JupiterTrojans", "Creating Jupiter Trojan asteroids...");
@@ -185,17 +185,12 @@ export async function init() {
     })();
 
     /* Optional asteroid belt */
-    if (CONSTANTS.ASTEROID_BELT_ENABLED) {
-      logInfo("AsteroidBelt", "Creating asteroid belt...");
-      const belt = createAsteroidBelt(scene, textureLoader);
+    const asteroids = await asteroidCatalog;
+    if (asteroids) {
+      const belt = createAsteroidBelt(scene, asteroids);
       setAsteroidBelt(belt);
-      if (belt) {
-        logInfo("AsteroidBelt", `Created with ${belt.children.length} asteroids`);
-        logDebug("AsteroidBelt", "Position", belt.position);
-        logDebug("AsteroidBelt", "Visible", belt.visible);
-      } else {
-        logWarn("AsteroidBelt", "Creation failed");
-      }
+      celestialBodies.push(...belt.userData.named);
+      logInfo("AsteroidBelt", `Created with ${asteroids.length} asteroids`);
     }
 
     /* Optional Kuiper belt */
@@ -231,19 +226,22 @@ export async function init() {
       logDebug("Init", "moon cache error", err);
     }
 
+    const namedAsteroids = getAsteroidBelt()?.userData.named ?? [];
+
     // Build DOM labels once up‑front (no per‑frame rebuilds)
     try {
       const bodiesForLabels = [...planets];
       if (sunMesh) bodiesForLabels.push(sunMesh);
       const moonsList = getMoons();
       if (Array.isArray(moonsList)) bodiesForLabels.push(...moonsList);
+      bodiesForLabels.push(...namedAsteroids);
       UI.buildInitialLabels(bodiesForLabels);
     } catch (err) {
       logDebug("UI", "initial label build error", err);
     }
 
     /* Dropdown builder */
-    setupPlanetDropdown(planets, sunMesh);
+    setupPlanetDropdown([...planets, ...namedAsteroids], sunMesh);
 
     if (typeof renderer.compileAsync === "function") {
       try {
@@ -269,12 +267,14 @@ export async function init() {
 
     /* Date picker setup */
     cleanupDateControl = setupDatePicker({ simulationEpochJD, simulationEpochDateUtc });
-    cleanupExplorer = setupExplorer(simulationEpochJD);
-    cleanupViewTools = setupViewTools(modes);
-    learningTools = initLearningTools({ modes });
+    flightView = setupFlightView({ epochJD: simulationEpochJD, modes });
+    beltGraph = setupBeltGraph(modes);
+    cleanupExplorer = setupExplorer(simulationEpochJD, flightView, beltGraph);
+    cleanupViewTools = setupViewTools(modes, flightView);
+    learningTools = initLearningTools({ modes, flightView });
 
     /* Kick off animation loop */
-    stopAnimationLoop = startAnimationLoop({ scene, camera, renderer, controls, clock, planets, celestialBodies, shadowManager, performanceTuner, orbitWorker });
+    stopAnimationLoop = startAnimationLoop({ scene, camera, renderer, controls, clock, planets, celestialBodies, shadowManager, performanceTuner });
     if (!memoryCheckIntervalId) {
       memoryCheckIntervalId = setInterval(checkMemoryUsage, MEMORY_CHECK_INTERVAL);
     }
@@ -325,6 +325,10 @@ export function cleanup() {
   detachResizeHandler();
   learningTools?.destroy();
   learningTools = null;
+  beltGraph?.destroy();
+  beltGraph = null;
+  flightView?.destroy();
+  flightView = null;
   cleanupControls();
   cleanupPointerListeners();
   cleanupZoomDetectionListeners();
@@ -383,10 +387,6 @@ export function cleanup() {
   if (renderer) {
     renderer.dispose();
   }
-
-  disposeBeltWorker();
-  orbitWorker?.dispose();
-  orbitWorker = null;
 
   // Clear texture cache
   try {

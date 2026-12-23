@@ -1,7 +1,8 @@
 import { isTextEntryTarget } from "../navigation/shortcutTargets.js";
 
-import { getCelestialBodies, getMoons, getPlanets, getSun, findCelestialBodyByName } from "../core/state.js";
+import { getAsteroidBelt, getCelestialBodies, getMoons, getPlanets, getSun, findCelestialBodyByName } from "../core/state.js";
 import { ORBIT_SCALE_FACTOR } from "../core/config.js";
+import { comets } from "../../data/comets.js";
 import { selectObject } from "./index.js";
 import { drawDiameters } from "./explore.js";
 
@@ -13,7 +14,7 @@ const TOUR_STOPS = [
   { title: "Earth and Moon", planet: "Earth", view: "system",
     body: "Follow the Moon around Earth. Drag to tilt the orbit, or select the Moon for a closer look. The orbit is enlarged for visibility." },
   { title: "Mars and the belt", planet: "Mars", view: "belt",
-    body: "Look beyond the orbit of Mars. The highlighted belt lies between the paths of Mars and Jupiter." },
+    body: "Look beyond the orbit of Mars. The highlighted belt lies between the paths of Mars and Jupiter. Each dot is a real asteroid on its own orbit." },
   { title: "Jupiter and its moons", planet: "Jupiter", view: "system",
     body: "Find Io and Callisto. Which one completes a circuit first? The inner moons are slowed down for visibility." },
   { title: "Saturn", planet: "Saturn",
@@ -65,12 +66,17 @@ function normalizeText(value) {
   return String(value || "").trim().toLowerCase();
 }
 
-function getBodyResults() {
-  return [getSun(), ...getPlanets(), ...getMoons()].map(body => {
-    const { name, type, parentPlanetName } = body.userData;
-    const group = parentPlanetName ?? (type === "star" ? "Star" : "Planet");
+function getBodyResults(flightView) {
+  const asteroids = getAsteroidBelt()?.userData.named ?? [];
+  const rides = flightView ? Object.keys(comets).map((name) =>
+    ({ name, kind: "comet", group: "Comet · ride along", open: () => flightView.open(name) })) : [];
+  const bodies = [getSun(), ...getPlanets(), ...asteroids, ...getMoons()].map(body => {
+    const { name, type, parentPlanetName, config } = body.userData;
+    const group = parentPlanetName ?? (type === "star" ? "Star"
+      : type === "asteroid" ? (config.classification === "Asteroid" ? "" : `${config.classification} · `) + "Asteroid belt" : "Planet");
     return { name, kind: type, group, body };
   });
+  return [...bodies, ...rides];
 }
 
 function createTextBlock(className, text) {
@@ -108,11 +114,11 @@ function buildCommandPalette(api) {
     className: "learning-tools-input",
     attributes: {
       type: "search",
-      "aria-label": "Search the Sun, planets and moons",
+      "aria-label": "Search the Sun, planets, moons and asteroids",
       autocomplete: "off",
       autocapitalize: "none",
       spellcheck: "false",
-      placeholder: "Search the Sun, planets and moons",
+      placeholder: "Search planets, moons and asteroids",
       role: "combobox",
       "aria-autocomplete": "list",
       "aria-expanded": "false",
@@ -144,7 +150,7 @@ function buildCommandPalette(api) {
 
 function renderPaletteResults(state) {
   const query = normalizeText(state.input.value);
-  const allResults = getBodyResults();
+  const allResults = getBodyResults(state.flightView);
   const filtered = allResults.filter((result) => {
     if (!query) return true;
     return normalizeText(result.name).includes(query) || normalizeText(result.group).includes(query);
@@ -158,7 +164,7 @@ function renderPaletteResults(state) {
   if (filtered.length === 0) {
     const empty = createElement("li", {
       className: "learning-tools-empty",
-      text: "No matching planet or moon. Try another name.",
+      text: "No matching planet, moon or asteroid. Try another name.",
     });
     state.results.appendChild(empty);
     return;
@@ -207,7 +213,7 @@ function choosePaletteResult(state, index = state.selectedIndex) {
 
   state.api.closeCommandPalette();
   state.api.endTour();
-  selectObject(result.body);
+  if (result.open) result.open(); else selectObject(result.body);
   return true;
 }
 
@@ -377,6 +383,7 @@ function initNow(options = {}) {
     },
 
     startTour(startIndex = 0) {
+      options.flightView?.close();
       if (!instance.tourActive) instance.initialLayers = options.modes.layers.read();
       instance.tourActive = true;
       instance.tourIndex = Math.min(Math.max(Number(startIndex) || 0, 0), TOUR_STOPS.length - 1);
@@ -435,6 +442,7 @@ function initNow(options = {}) {
   };
 
   instance.commandPalette = buildCommandPalette(api);
+  instance.commandPalette.flightView = options.flightView;
   instance.tour = buildTourPanel(api);
   instance.commandPalette.api = api;
 

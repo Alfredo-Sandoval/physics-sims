@@ -130,8 +130,8 @@ export function setupLighting(scene) {
 
   // Sun point light
   const sunLight = new THREE.PointLight(
-    0xffffee,
-    CONSTANTS.SUN_POINT_LIGHT_INTENSITY * 2.5,
+    0xfff8f0,
+    CONSTANTS.SUN_LIGHT,
     0,
     CONSTANTS.SUN_POINT_LIGHT_DECAY
   );

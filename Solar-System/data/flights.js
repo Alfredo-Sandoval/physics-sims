@@ -922,3 +922,11 @@ export const flights = {"Voyager 2":{"id":-32,"source":"Voyager_2_ST+refit2022_m
 [2458450.5,11.93693965,-41.2856241,1.46531664],
 [2458465.5,11.98446085,-41.39808988,1.46972408],
 [2458480.5,12.03197444,-41.5105221,1.47412976]]}};
+
+// Dates of closest approach (UTC). Cassini's record ends two days before Saturn orbit insertion.
+// The catalog has no Pluto, so that stop shows the craft alone.
+export const encounters = {
+  "Voyager 2": [["Jupiter", "1979-07-09"], ["Saturn", "1981-08-26"], ["Uranus", "1986-01-24"], ["Neptune", "1989-08-25"]],
+  "Cassini": [["Venus 1", "1998-04-26"], ["Venus 2", "1999-06-24"], ["Earth", "1999-08-18"], ["Jupiter", "2000-12-30"], ["Saturn", "2004-06-29"]],
+  "New Horizons": [["Jupiter", "2007-02-28"], ["Pluto (not shown)", "2015-07-14"]],
+};

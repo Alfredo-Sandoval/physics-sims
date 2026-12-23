@@ -28,6 +28,7 @@ const state = {
   followRequestId: 0,
   frameRequested: false,
   selectedObject: null,
+  flightPath: null, // { craft, update(days) } while a spacecraft path is open
 };
 
 export const getState = () => state;
@@ -141,7 +142,7 @@ export const updateFollowTarget = (target, distance, systemView = false) => {
     const type = sel?.userData?.type;
     if (type === "planet" || type === "star") {
       distance = radius > 0 ? radius * PLANET_CAMERA_DISTANCE_MULTIPLIER : state.followDistance;
-    } else if (type === "moon") {
+    } else if (type === "moon" || type === "asteroid") {
       distance = radius > 0 ? radius * MOON_CAMERA_DISTANCE_MULTIPLIER : state.followDistance;
     }
   }
@@ -192,6 +193,11 @@ export const setSelectedObject = (obj) => {
   emit("render");
 };
 
+export const setFlightPath = (path) => {
+  state.flightPath = path;
+  emit("render");
+};
+
 export const resetState = () => {
   state.scene = null;
   state.camera = null;
@@ -212,6 +218,7 @@ export const resetState = () => {
   state.followRequestId = 0;
   state.frameRequested = false;
   state.selectedObject = null;
+  state.flightPath = null;
 };
 
 /* Look‑up helper ------------------------------------------------------- */
