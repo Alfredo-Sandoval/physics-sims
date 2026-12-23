@@ -102,13 +102,6 @@ export async function checkOrientation(win, { assert, nextDraw, app, state, conf
     .angleTo(world(earth).sub(world(moon))) * 180 / Math.PI);
   assert(nearSide < 10, `the Moon's near side faces Earth (${nearSide.toFixed(1)}°)`);
 
-  // Fast moons run on a compressed display clock; none laps its planet in under a second at 1×.
-  const io = state.moons.find((body) => body.userData.name === "Io");
-  const ioTurn = async (days) => sample(days, () => io.userData.currentMeanAnomaly);
-  const perSecond = config.DAYS_PER_SIM_SECOND_AT_1X;
-  const advance = THREE.MathUtils.euclideanModulo(await ioTurn(start + perSecond) - await ioTurn(start), 2 * Math.PI);
-  assert(advance < Math.PI, `Io takes over two seconds per orbit at 1× (${(advance * 180 / Math.PI).toFixed(0)}° per second)`);
-
   const trojans = await sample(start, () => {
     const jupiter = state.planets.find((body) => body.userData.name === "Jupiter");
     const lead = state.scene.getObjectByName("JupiterL4");
@@ -616,4 +609,50 @@ export async function checkCloseUpMaps(win, { assert, waitFor, nextDraw, ui, sta
     "only a planet in front of the Sun hides its glare");
   const edge = share(50, 5, 5);
   assert(edge > 0 && edge < 1 && share(50, 0, 0.5) > 0.9, "a partly covered Sun keeps part of its glare");
+}
+
+export async function checkMoonSpeeds(win, { assert, wait, waitFor, nextDraw, app, playback, state, config }) {
+  const { advanceMoonClocks, resetMoonClocks, updateRotations } = await win.eval('import("/Solar-System/src/simulation/bodyUpdates.js")');
+  const angle = (moon) => moon.userData.currentMeanAnomaly;
+  const turned = (from, to) => Math.atan2(Math.sin(to - from), Math.cos(to - from));
+  const start = app.getSimulatedDays(), seconds = 1 / 60;
+  const atDate = (days) => { resetMoonClocks(state.planets); updateRotations(state.planets, days); return state.moons.map(angle); };
+  const topSpeed = config.MAX_SIMULATION_SPEED * config.DAYS_PER_SIM_SECOND_AT_1X;
+
+  for (const daysPerSecond of [1 / 24, config.DAYS_PER_SIM_SECOND_AT_1X, topSpeed, -topSpeed]) {
+    let previous = atDate(start), days = start;
+    const total = previous.map(() => 0);
+    let quickest = 0;
+    for (let frame = 0; frame < 120; frame++) {
+      days += daysPerSecond * seconds;
+      advanceMoonClocks(state.planets, daysPerSecond * seconds, seconds);
+      updateRotations(state.planets, days);
+      const now = state.moons.map(angle);
+      now.forEach((value, i) => {
+        const step = turned(previous[i], value);
+        total[i] += step;
+        quickest = Math.max(quickest, Math.abs(step) / (2 * Math.PI * seconds));
+      });
+      previous = now;
+    }
+    const rate = `${daysPerSecond.toFixed(2)} days/s`;
+    assert(quickest < 1.001 / config.MIN_MOON_LAP_SECONDS, `no moon laps in under ${config.MIN_MOON_LAP_SECONDS} seconds at ${rate} (quickest ${(1 / quickest).toFixed(1)} s)`);
+    const lap = (name) => { const i = state.moons.findIndex((moon) => moon.userData.name === name); return total[i] * state.moons[i].userData.config.orbitalPeriod; };
+    assert(Math.abs(lap("Io") / lap("Callisto") - 1) < 1e-3, `Jupiter's moons keep their real relative pace at ${rate}`);
+    const kept = state.moons.map(angle), exact = atDate(days);
+    const onDate = (i) => Math.abs(turned(kept[i], exact[i])) < 1e-6;
+    const moon = state.moons.findIndex((body) => body.userData.name === "Moon");
+    if (Math.abs(daysPerSecond) < 0.05) assert(kept.every((_, i) => onDate(i)), "every moon keeps to the date when time runs slowly");
+    else if (daysPerSecond < topSpeed && daysPerSecond > 0) assert(onDate(moon), "Earth's Moon keeps to the date at the starting rate");
+  }
+  await nextDraw(() => app.seekToDays(start + 0.5));
+
+  playback.applySimulationSpeed(config.MAX_SIMULATION_SPEED);
+  await wait(500);
+  playback.applySimulationSpeed(0);
+  assert(state.moons.some((moon) => moon.userData.lag !== 0), "moons fall behind the date at the top rate");
+  await waitFor(() => state.moons.every((moon) => moon.userData.lag === 0), "moons return to the date after a pause");
+  const settled = state.moons.map(angle), exact = atDate(app.getSimulatedDays());
+  assert(settled.every((value, i) => Math.abs(turned(value, exact[i])) < 1e-9), "after a pause every moon is where its date puts it");
+  await nextDraw(() => app.seekToDays(start));
 }

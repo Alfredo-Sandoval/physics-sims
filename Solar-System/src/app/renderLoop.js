@@ -6,7 +6,7 @@ import { CameraFollowController } from "../navigation/cameraFollow.js";
 import { createDetailController } from "../rendering/detail.js";
 import { createPlanetMarkers } from "../rendering/markers.js";
 import { createSunView } from "../rendering/sun.js";
-import { updatePositions, updateRotations } from "../simulation/bodyUpdates.js";
+import { advanceMoonClocks, resetMoonClocks, updatePositions, updateRotations } from "../simulation/bodyUpdates.js";
 import { placeAsteroidBelt, showAsteroidRocks } from "../rendering/belts/asteroidBelt.js";
 import { updateKuiperBelt } from "../rendering/belts/kuiperBelt.js";
 import { updateJupiterTrojans } from "../rendering/belts/trojans.js";
@@ -57,17 +57,20 @@ export function startAnimationLoop({ scene, camera, renderer, controls, clock, p
     const start = performance.now();
     const delta = Math.min(clock.getDelta(timestamp), 0.1);
     const speed = getSimulationSpeed();
-    if (speed !== 0) setSimulatedDays(getSimulatedDays() + delta * speed * CONSTANTS.DAYS_PER_SIM_SECOND_AT_1X);
+    if (getSimulatedDays() !== lastDay) resetMoonClocks(planets); // jumped to another date
+    const played = delta * speed * CONSTANTS.DAYS_PER_SIM_SECOND_AT_1X;
+    if (speed !== 0) setSimulatedDays(getSimulatedDays() + played);
+    const moonsMoving = advanceMoonClocks(planets, played, delta);
     const days = getSimulatedDays();
     const timeChanged = days !== lastDay;
     // Everything is placed here, for the date being drawn. The camera moves with the
     // followed body, so anything that lags it by a frame shakes on screen.
     if (timeChanged) {
       updatePositions(planets, days);
-      updateRotations(planets, days);
       getState().flightPath?.update(days);
       lastDay = days;
     }
+    if (timeChanged || moonsMoving) updateRotations(planets, days);
     const belt = getAsteroidBelt();
     const kuiper = kuiperBelt ??= scene.getObjectByName("KuiperBelt");
     if (belt) placeAsteroidBelt(belt);
@@ -104,7 +107,7 @@ export function startAnimationLoop({ scene, camera, renderer, controls, clock, p
     renderer.render(scene, camera);
     drawState.frames++; drawState.lastFrameMs = performance.now() - start;
     rendering = false;
-    if (getSimulationSpeed() !== 0 || getState().frameRequested || cameraChanged || sunChanging || sharpening) frameId = requestAnimationFrame(animate);
+    if (getSimulationSpeed() !== 0 || getState().frameRequested || cameraChanged || sunChanging || sharpening || moonsMoving) frameId = requestAnimationFrame(animate);
   }
   const unsubscribe = on("render", wake);
   controls.addEventListener("change", wake);

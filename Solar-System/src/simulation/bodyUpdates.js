@@ -10,15 +10,54 @@ const moonPosition = new THREE.Vector3();
 const moonOrbitFrame = new THREE.Quaternion();
 const SPIN_AXIS = new THREE.Vector3(0, 1, 0);
 
-// Short periods map to minPeriod·(P/minPeriod)^k: continuous at the threshold and
-// order-preserving, so inner moons still outpace outer ones. Spin uses the same map,
-// keeping tidally locked moons locked.
-function displayedMoonPeriod(periodDays) {
-  const minPeriod = CONSTANTS.MIN_MOON_ORBIT_SECONDS_AT_1X * CONSTANTS.DAYS_PER_SIM_SECOND_AT_1X;
-  const period = Math.abs(periodDays);
-  if (!Number.isFinite(period) || period === 0 || period >= minPeriod) return periodDays;
-  return Math.sign(periodDays) * minPeriod * (period / minPeriod) ** CONSTANTS.MOON_PERIOD_COMPRESSION;
+// Mean anomaly runs at the anomalistic rate when the perigee itself moves.
+const lapDays = (moon) => Math.abs(moon.userData.config.anomalisticPeriodDays ?? moon.userData.config.orbitalPeriod);
+
+function moonsOf(group) {
+  const ud = group.userData;
+  if (!ud.__moonMeshes) {
+    ud.__moonMeshes = [];
+    group.traverse((child) => { if (child.isMesh && child.userData.type === "moon") ud.__moonMeshes.push(child); });
+  }
+  return ud.__moonMeshes;
 }
+
+/**
+ * Advances the moons' clocks by one frame of playback. Each moon follows the real date
+ * until its planet's quickest moon would lap faster than MIN_MOON_LAP_SECONDS. Beyond
+ * that the whole system slows together, which keeps the moons' pace relative to each
+ * other real, and each moon records how far it has fallen behind. Once there is time to
+ * spare, or playback pauses, every moon returns to its place for the date.
+ * Returns whether any moon is still away from that place.
+ */
+export function advanceMoonClocks(planets, playedDays, seconds) {
+  let away = false;
+  for (const moons of planets.map(moonsOf)) {
+    if (!moons.length) continue;
+    const mostDays = Math.min(...moons.map(lapDays)) * seconds / CONSTANTS.MIN_MOON_LAP_SECONDS;
+    const skippedDays = playedDays - THREE.MathUtils.clamp(playedDays, -mostDays, mostDays);
+    const spareTurn = mostDays > 0 ? 2 * Math.PI * seconds / CONSTANTS.MIN_MOON_LAP_SECONDS * (1 - Math.min(1, Math.abs(playedDays) / mostDays)) : 0;
+    for (const moon of moons) {
+      const mu = moon.userData;
+      let lag = mu.lag ?? 0;
+      if (skippedDays) {
+        lag = THREE.MathUtils.euclideanModulo(lag + 2 * Math.PI * (skippedDays / lapDays(moon) % 1) * mu.orbitDirection + Math.PI, 2 * Math.PI) - Math.PI;
+      } else if (lag) {
+        away = true;
+        const turn = Math.min(spareTurn, Math.abs(lag) * (1 - Math.exp(-8 * seconds)));
+        lag = Math.abs(lag) < 0.001 ? 0 : lag - Math.sign(lag) * turn;
+      }
+      mu.lag = lag;
+      away ||= lag !== 0;
+    }
+  }
+  return away;
+}
+/** Puts every moon in its place for the date, as after a jump to another date. */
+export function resetMoonClocks(planets) {
+  for (const moon of planets.flatMap(moonsOf)) moon.userData.lag = 0;
+}
+
 // Real rotation periods, slowed evenly so surfaces stay readable, with a cap for slow turners.
 export function displayedSpinPeriod(periodDays) {
   return Math.min(Math.abs(periodDays) * CONSTANTS.PLANET_SPIN_SLOWDOWN,
@@ -40,16 +79,9 @@ export function updateRotations(planets, days = getSimulatedDays()) {
     mesh.rotation.y = angleAtDays(days, surfacePeriod, ud.rotationDirection);
     const clouds = mesh.userData.cloudMesh;
     if (clouds) clouds.rotation.y = angleAtDays(days, surfacePeriod / CONSTANTS.CLOUD_ROTATION_SPEED_MULTIPLIER, ud.rotationDirection);
-    if (!ud.__moonMeshes) {
-      ud.__moonMeshes = [];
-      group.traverse((child) => { if (child.isMesh && child.userData.type === "moon") ud.__moonMeshes.push(child); });
-    }
-    for (const moon of ud.__moonMeshes) {
+    for (const moon of moonsOf(group)) {
       const mu = moon.userData;
-      // Mean anomaly runs at the anomalistic rate when the perigee itself moves.
-      mu.currentMeanAnomaly = angleAtDays(days,
-        displayedMoonPeriod(mu.config.anomalisticPeriodDays ?? mu.config.orbitalPeriod),
-        mu.orbitDirection, mu.initialMeanAnomaly);
+      mu.currentMeanAnomaly = angleAtDays(days, lapDays(moon), mu.orbitDirection, mu.initialMeanAnomaly - (mu.lag ?? 0));
       mu.currentAngle = mu.currentMeanAnomaly;
       applyMoonJ2PrecessionAtTime(mu, ud.name, getPlanetRadiusForMoonPrecession(ud), days);
       moon.position.copy(getMoonLocalPosition(mu.currentMeanAnomaly, mu, ud.spinFrameQuaternion, moonPosition));
@@ -59,7 +91,7 @@ export function updateRotations(planets, days = getSimulatedDays()) {
       // (local +X, longitude 0) toward the planet up to libration.
       const spin = mu.config.tidallyLocked
         ? mu.currentMeanAnomaly + (mu.orbitArgPeriapsisRad || 0) + Math.PI
-        : angleAtDays(days, displayedMoonPeriod(mu.config.rotationPeriod), mu.rotationDirection, mu.initialMeanAnomaly);
+        : angleAtDays(days, displayedSpinPeriod(mu.config.rotationPeriod), mu.rotationDirection, mu.initialMeanAnomaly);
       moon.quaternion.setFromAxisAngle(SPIN_AXIS, spin).premultiply(moonOrbitFrame);
     }
   }

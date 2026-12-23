@@ -251,10 +251,11 @@ rejected because it makes orbital navigation harder. Date seeking and reverse
 playback apply to the same deterministic surface clock. Slowing the simulation
 slows this clock equally, so at one hour per second surfaces barely turn.
 
-Moons that would orbit in under 4 seconds at the starting rate (periods below about 24 days,
-such as Io or Phobos) run on a compressed clock, P′ = Pmin·(P/Pmin)^0.2, so the
-fastest takes about 1.7 seconds per orbit and inner moons still outpace outer
-ones. Earth's Moon is slower than the threshold, so it stays on the real date.
+Moons orbit at their real rates until a planet's quickest moon would lap in under
+4 seconds. Beyond that, all of that planet's moons slow down together, so Io still laps
+twice for each lap of Europa. Slowing down or pausing brings each moon back to its place
+for the date within about 3 seconds, and jumping to a date places it there at once.
+Earth's Moon keeps to the date up to about 7 days per second, past the starting rate.
 
 Moon distances, in planet radii, are compressed outward from the edge of the
 planet's rings, or from its surface: r′ = edge·(r/edge)^0.3. Moons keep their

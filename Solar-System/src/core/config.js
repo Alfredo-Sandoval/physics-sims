@@ -64,11 +64,9 @@ export const CLOUD_ROTATION_SPEED_MULTIPLIER = 1.1;
 // Slow illustrative surface rotation relative to orbital time: Earth takes ~20 s at 1×.
 export const PLANET_SPIN_SLOWDOWN = 120;
 export const MAX_PLANET_SPIN_SECONDS_AT_1X = 60;
-// Moons faster than this per orbit at 1× (about 24 days; Io would otherwise lap
-// Jupiter three times a second) run on a compressed clock that keeps their order.
-// Earth's Moon is slower, so it stays on the real date.
-export const MIN_MOON_ORBIT_SECONDS_AT_1X = 4;
-export const MOON_PERIOD_COMPRESSION = 0.2;
+// When time runs fast, a planet's moons all slow down together so that the quickest
+// takes this long per lap. Io would otherwise circle Jupiter three times a second at 1×.
+export const MIN_MOON_LAP_SECONDS = 4;
 
 /* Planetary rings (visual only) --------------------------------------- */
 export const SATURN_RING_INNER_RADIUS_FACTOR = 1.15;

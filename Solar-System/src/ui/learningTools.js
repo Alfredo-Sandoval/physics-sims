@@ -16,7 +16,7 @@ const TOUR_STOPS = [
   { title: "Mars and the belt", planet: "Mars", view: "belt",
     body: "Look beyond the orbit of Mars. The highlighted belt lies between the paths of Mars and Jupiter. Each dot is a real asteroid on its own orbit." },
   { title: "Jupiter and its moons", planet: "Jupiter", view: "system",
-    body: "Find Io and Callisto. Which one completes a circuit first? The inner moons are slowed down for visibility." },
+    body: "Find Io and Callisto. Which one completes a circuit first? When time runs fast, all four slow down together, so their pace relative to each other stays real." },
   { title: "Saturn", planet: "Saturn",
     body: "Drag around Saturn until its rings look edge-on. How does their apparent width change as you orbit?" },
   { title: "Outer planets", planet: "Neptune", view: "outer",
