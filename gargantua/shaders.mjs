@@ -8,8 +8,31 @@ export const vertexShader = `
     }
 `;
 
+// Frames are averaged in a reversible 0-1 encoding, so bright edges antialias
+// cleanly, then decoded to linear light for the lens flare and tone curve.
+const frameCodec = `
+    vec3 encodeFrame(vec3 c) {
+        return sqrt(c / (1.0 + max(c.r, max(c.g, c.b))));
+    }
+    vec3 decodeFrame(vec3 e) {
+        e *= e;
+        return e / max(1.0 - max(e.r, max(e.g, e.b)), 1e-3);
+    }
+`;
+
+// In Compare, keeps a lookup inside the fragment's own half so light from one
+// view never spills into the other.
+const splitLookup = `
+    uniform bool compareViews;
+    vec2 keepSide(vec2 uv, float side, float texel) {
+        if (compareViews) uv.x = clamp(uv.x, 0.5*(side + texel), 0.5*(side + 1.0 - texel));
+        return uv;
+    }
+`;
+
 export const fragmentShader = `
     precision highp float;
+    ${frameCodec}
 
     uniform float time;
     uniform vec2 resolution;
@@ -24,7 +47,6 @@ export const fragmentShader = `
     uniform float realism;
     uniform float fieldOfView;
     uniform float diskTemperature;
-    uniform sampler2D starfield;
     uniform sampler2D previousFrame;
     uniform float blendWeight;
 
@@ -74,15 +96,33 @@ export const fragmentShader = `
         return value / 0.96875;
     }
 
-    vec3 sampleStars(vec3 dir) {
-        float phi = atan(dir.y, dir.x);
-        float theta = acos(clamp(dir.z, -1.0, 1.0));
-        vec2 uv = vec2(fract(phi / TAU + 0.5), theta / PI);
-        vec3 col = texture2D(starfield, uv).rgb;
-        float luma = dot(col, vec3(0.299, 0.587, 0.114));
-        float starMask = smoothstep(0.04, 0.16, luma);
-        float haze = smoothstep(0.008, 0.04, luma) * 0.15;
-        return pow(col * (starMask + haze), vec3(0.84)) * 1.05;
+    // Point stars on a cube-mapped grid. Each keeps a width of about one pixel
+    // on the undistorted sky, so any arc or stretching comes from lensing.
+    vec3 starLayer(vec3 dir, float cells, float density, float width) {
+        vec3 m = abs(dir);
+        float face;
+        vec2 p;
+        if (m.x >= m.y && m.x >= m.z) { p = dir.yz/m.x; face = dir.x > 0.0 ? 1.0 : 2.0; }
+        else if (m.y >= m.z) { p = dir.xz/m.y; face = dir.y > 0.0 ? 3.0 : 4.0; }
+        else { p = dir.xy/m.z; face = dir.z > 0.0 ? 5.0 : 6.0; }
+        vec2 grid = p*cells;
+        vec2 cell = floor(grid);
+        vec2 seed = cell + face*vec2(157.3,311.7);
+        if (hash12(seed) > density) return vec3(0.0);
+        vec2 center = 0.2 + 0.6*vec2(hash12(seed + 11.1),hash12(seed + 23.7));
+        float d = length(fract(grid) - center)/(cells*width);
+        // Many faint stars and few bright ones.
+        float brightness = 0.03 + 0.9*pow(hash12(seed + 37.9),9.0);
+        vec3 tint = mix(vec3(1.0,0.80,0.62),vec3(0.72,0.84,1.0),hash12(seed + 51.3));
+        return tint*brightness*exp(-d*d);
+    }
+
+    vec3 sampleStars(vec3 dir, float pixelAngle) {
+        float width = clamp(pixelAngle,0.0004,0.003);
+        vec3 color = starLayer(dir,30.0,0.4,width) + 0.3*starLayer(dir.yzx,80.0,0.3,width);
+        // A faint cool band stands in for unresolved starlight.
+        float band = dot(dir,normalize(vec3(0.35,-0.45,0.82)));
+        return color + vec3(0.0011,0.0016,0.0024)*(0.35 + exp(-14.0*band*band));
     }
 
     // Linear-light RGB chromaticity of a blackbody (Tanner Helland's fit).
@@ -184,7 +224,7 @@ export const fragmentShader = `
             float strands = (coarseLines * 0.7 + fineLines * 0.55) * mix(0.15, 1.1, breaks);
 
             // Ragged outer boundary: the disk's reach varies with azimuth.
-            float reach = diskOuter * (0.72 + 0.36 * periodicFbm(vec2(u * 5.0, offset), 5.0));
+            float reach = diskOuter * (0.46 + 0.8 * periodicFbm(vec2(u * 7.0, logR * 3.0 + offset), 7.0));
             float core = 1.0 - smoothstep(0.3, 0.6, r / reach);
             float fray = 1.0 - smoothstep(0.55, 1.0, r / reach);
 
@@ -222,29 +262,30 @@ export const fragmentShader = `
 
         float observedT = diskTemperature * profile * g;
         vec3 source = blackbody(observedT) * pow(profile * g, 4.0) * EXPOSURE;
-        // The film graded its disk through the response of motion picture
-        // stock, which reads a 4500 K blackbody as salmon-white, not cream.
-        source *= mix(vec3(1.0, 0.6, 0.74), vec3(1.0), look);
 
         float density = diskDensity(r, atan(hit.y, hit.x), footprint, mu);
+        // Film grade: dense inner gas reads as cream-white, thinner strands as
+        // peach, and the outer wisps fall off to a dim orange-brown.
+        float heat = 1.0 - smoothstep(rPeak, 0.75 * diskOuter, r);
+        float body = smoothstep(0.1, 1.0, density);
+        float glowing = heat * mix(0.5, 1.0, body);
+        vec3 film = mix(vec3(1.0, 0.55, 0.30), vec3(1.0, 0.74, 0.68), smoothstep(0.0, 0.5, glowing));
+        film = mix(film, vec3(1.0, 0.98, 1.10), smoothstep(0.45, 1.0, glowing));
+        film *= mix(0.3, 1.9, heat * heat) * mix(0.4, 1.0, body);
+        source *= mix(film, vec3(1.0), look);
+
         float innerEdge = smoothstep(diskInner, diskInner * 1.03, r);
         float alpha = innerEdge * (1.0 - exp(-DISK_OPACITY * density / mu));
         return vec4(source, alpha);
     }
 
-    vec3 tonemap(vec3 color) {
-        const float a = 2.51;
-        const float b = 0.03;
-        const float c = 2.43;
-        const float d = 0.59;
-        const float e = 0.14;
-        color = clamp((color * (a * color + b)) / (color * (c * color + d) + e), 0.0, 1.0);
-        return pow(color, vec3(1.0 / 2.2));
-    }
-
     void main() {
         float frameHeight = frameAspect > 0.0 ? min(resolution.y,resolution.x/frameAspect) : resolution.y;
         vec2 screen = gl_FragCoord.xy + jitter - 0.5*resolution;
+        if (abs(gl_FragCoord.y - 0.5*resolution.y) > 0.5*frameHeight + 1.0) {
+            gl_FragColor = vec4(0.0,0.0,0.0,1.0);
+            return;
+        }
         float halfWidth = compareViews ? 0.5*resolution.x : resolution.x;
         float look = compareViews ? step(0.0,screen.x) : realism;
         if (compareViews) screen.x -= (look-0.5)*halfWidth;
@@ -297,43 +338,48 @@ export const fragmentShader = `
             }
             if (y.w >= 1.0/photonOrbit && v.w > 0.0) break;
             if (y.w <= 0.0) {
-                color += transmittance*sampleStars(rotateZ(normalize(y.xyz),twist));
+                color += transmittance*sampleStars(rotateZ(normalize(y.xyz),twist),pixelAngle);
                 break;
             }
         }
         vec3 previous = texture2D(previousFrame,gl_FragCoord.xy/resolution).rgb;
-        gl_FragColor = vec4(mix(previous,tonemap(color),blendWeight),1.0);
+        gl_FragColor = vec4(mix(previous,encodeFrame(color),blendWeight),1.0);
     }
 `;
 
-// One step of the bloom chain: a small box filter into a target half the size
-// (or smaller) of its source. The first step also keeps only bright pixels.
+// One step of the flare chain: a small box filter into a target half the size
+// (or smaller) of its source. Lens scatter is linear, so nothing is thresholded.
 export const bloomDownsampleShader = `
     precision highp float;
+    ${frameCodec}
+    ${splitLookup}
 
     uniform sampler2D source;
     uniform vec2 sourceTexel;
     uniform vec2 resolution;
-    uniform float threshold;
+    uniform bool encoded;
+
+    vec3 tap(vec2 uv, float side) {
+        vec3 color = texture2D(source, keepSide(uv, side, sourceTexel.x)).rgb;
+        return encoded ? decodeFrame(color) : color;
+    }
 
     void main() {
         vec2 uv = gl_FragCoord.xy / resolution;
-        vec3 color = texture2D(source, uv).rgb * 4.0;
-        color += texture2D(source, uv + sourceTexel * vec2(-1.0, -1.0)).rgb;
-        color += texture2D(source, uv + sourceTexel * vec2(1.0, -1.0)).rgb;
-        color += texture2D(source, uv + sourceTexel * vec2(-1.0, 1.0)).rgb;
-        color += texture2D(source, uv + sourceTexel * vec2(1.0, 1.0)).rgb;
-        color /= 8.0;
-        if (threshold > 0.0) {
-            float peak = max(color.r, max(color.g, color.b));
-            color *= smoothstep(threshold, threshold + 0.35, peak);
-        }
-        gl_FragColor = vec4(color, 1.0);
+        float side = step(0.5, uv.x);
+        vec3 color = tap(uv, side) * 4.0;
+        color += tap(uv + sourceTexel * vec2(-1.0, -1.0), side);
+        color += tap(uv + sourceTexel * vec2(1.0, -1.0), side);
+        color += tap(uv + sourceTexel * vec2(-1.0, 1.0), side);
+        color += tap(uv + sourceTexel * vec2(1.0, 1.0), side);
+        gl_FragColor = vec4(color / 8.0, 1.0);
     }
 `;
 
 export const displayFragmentShader = `
     precision highp float;
+    ${frameCodec}
+    ${splitLookup}
 
     uniform sampler2D frame;
     uniform sampler2D bloom0;
@@ -351,6 +397,7 @@ export const displayFragmentShader = `
     uniform vec2 bloomTexel5;
     uniform vec2 bloomTexel6;
     uniform float bloomStrength;
+    uniform float realism;
     uniform vec2 resolution;
     uniform float frameAspect;
     uniform float grainSeed;
@@ -361,36 +408,53 @@ export const displayFragmentShader = `
         return fract((p3.x + p3.y) * p3.z);
     }
 
-    // 3x3 tent filter so the low-resolution glow levels upsample smoothly.
-    vec3 tent(sampler2D level, vec2 uv, vec2 texel) {
-        vec3 sum = texture2D(level, uv).rgb * 4.0;
-        sum += texture2D(level, uv + vec2(texel.x, 0.0)).rgb * 2.0;
-        sum += texture2D(level, uv - vec2(texel.x, 0.0)).rgb * 2.0;
-        sum += texture2D(level, uv + vec2(0.0, texel.y)).rgb * 2.0;
-        sum += texture2D(level, uv - vec2(0.0, texel.y)).rgb * 2.0;
-        sum += texture2D(level, uv + texel).rgb;
-        sum += texture2D(level, uv - texel).rgb;
-        sum += texture2D(level, uv + vec2(texel.x, -texel.y)).rgb;
-        sum += texture2D(level, uv + vec2(-texel.x, texel.y)).rgb;
+    // 3x3 tent filter so the low-resolution flare levels upsample smoothly.
+    vec3 tent(sampler2D level, vec2 uv, vec2 texel, float side) {
+        vec3 sum = vec3(0.0);
+        sum += texture2D(level, keepSide(uv, side, texel.x)).rgb * 4.0;
+        sum += texture2D(level, keepSide(uv + vec2(texel.x, 0.0), side, texel.x)).rgb * 2.0;
+        sum += texture2D(level, keepSide(uv - vec2(texel.x, 0.0), side, texel.x)).rgb * 2.0;
+        sum += texture2D(level, keepSide(uv + vec2(0.0, texel.y), side, texel.x)).rgb * 2.0;
+        sum += texture2D(level, keepSide(uv - vec2(0.0, texel.y), side, texel.x)).rgb * 2.0;
+        sum += texture2D(level, keepSide(uv + texel, side, texel.x)).rgb;
+        sum += texture2D(level, keepSide(uv - texel, side, texel.x)).rgb;
+        sum += texture2D(level, keepSide(uv + vec2(texel.x, -texel.y), side, texel.x)).rgb;
+        sum += texture2D(level, keepSide(uv + vec2(-texel.x, texel.y), side, texel.x)).rgb;
         return sum / 16.0;
+    }
+
+    vec3 tonemap(vec3 color) {
+        const float a = 2.51;
+        const float b = 0.03;
+        const float c = 2.43;
+        const float d = 0.59;
+        const float e = 0.14;
+        color = clamp((color * (a * color + b)) / (color * (c * color + d) + e), 0.0, 1.0);
+        return pow(color, vec3(1.0 / 2.2));
     }
 
     void main() {
         vec2 uv = gl_FragCoord.xy / resolution;
-        vec3 color = texture2D(frame, uv).rgb;
+        float side = step(0.5, uv.x);
+        vec3 color = decodeFrame(texture2D(frame, uv).rgb);
         if (bloomStrength > 0.0) {
-            // Tight bloom from the fine levels plus a broad veiling flare from
-            // the coarse ones, the soft glow of IMAX lenses the film imitated.
-            vec3 glow = tent(bloom0, uv, bloomTexel0) * 0.03;
-            glow += tent(bloom1, uv, bloomTexel1) * 0.05;
-            glow += tent(bloom2, uv, bloomTexel2) * 0.09;
-            glow += tent(bloom3, uv, bloomTexel3) * 0.16;
-            glow += tent(bloom4, uv, bloomTexel4) * 0.26;
-            glow += tent(bloom5, uv, bloomTexel5) * 0.34;
-            glow += tent(bloom6, uv, bloomTexel6) * 0.4;
-            // Screen blend keeps highlights from clipping to flat white.
-            color = 1.0 - (1.0 - color) * (1.0 - clamp(glow * bloomStrength * 2.1, 0.0, 1.0));
+            // Mostly a broad veiling flare, the soft glow of IMAX lenses, with a
+            // little tight bloom. Adding it before the tone curve lets bright gas
+            // roll off to white without losing its strands.
+            vec3 glow = vec3(0.0);
+            glow += tent(bloom0, uv, bloomTexel0, side) * 0.02;
+            glow += tent(bloom1, uv, bloomTexel1, side) * 0.04;
+            glow += tent(bloom2, uv, bloomTexel2, side) * 0.07;
+            glow += tent(bloom3, uv, bloomTexel3, side) * 0.12;
+            glow += tent(bloom4, uv, bloomTexel4, side) * 0.20;
+            glow += tent(bloom5, uv, bloomTexel5, side) * 0.25;
+            glow += tent(bloom6, uv, bloomTexel6, side) * 0.30;
+            // The film's haze is a cool gray against the warm disk.
+            float look = compareViews ? side : realism;
+            vec3 haze = dot(glow, vec3(0.2126, 0.7152, 0.0722)) * vec3(0.84, 1.0, 1.14);
+            color += mix(mix(glow, haze, 0.9), glow, look) * bloomStrength * 0.7;
         }
+        color = tonemap(color);
 
         // Cinema mode: letterbox bars, a soft vignette, and fine film grain.
         if (frameAspect > 0.0) {
@@ -399,7 +463,7 @@ export const displayFragmentShader = `
             vec2 frameUv = centered / vec2(0.5 * resolution.x, 0.5 * frameHeight);
             color *= mix(0.72, 1.0, smoothstep(1.55, 0.35, length(frameUv * vec2(0.85, 1.0))));
             // Grain scales with brightness so empty space stays black.
-            color += (grainHash(gl_FragCoord.xy + grainSeed) - 0.5) * 0.06 * (0.08 + color);
+            color += (grainHash(gl_FragCoord.xy + grainSeed) - 0.5) * 0.035 * (0.08 + color);
             if (abs(centered.y) > 0.5 * frameHeight) {
                 color = vec3(0.0);
             }

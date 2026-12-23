@@ -70,11 +70,11 @@ Distances are in Schwarzschild radii (r<sub>s</sub>).
 | Inner   | Inner disk radius; it cannot go inside the ISCO for the current spin  |
 | Outer   | Outer disk radius                                                     |
 | Spin    | Dimensionless Kerr spin, 0 to 0.998                                   |
-| Shading | Blend from uniform emission at 0 to temperature gradients and frequency shifts at 1 |
+| Shading | Blend from the film's look at 0 to temperature gradients and frequency shifts at 1 |
 | Temp    | Peak disk temperature, which sets its blackbody color                 |
 | FOV     | Field of view across the shorter dimension of each view        |
-| Glow    | Bloom plus broad veiling flare, the soft glow of IMAX lenses          |
-| Cinema  | 2.39:1 letterbox (landscape screens only), vignette, and film grain   |
+| Glow    | Veiling flare, the soft haze of IMAX lenses, plus a little tight bloom |
+| Cinema  | 2.39:1 letterbox (screens at least as wide as tall), vignette, and film grain |
 
 The cinematic preset uses a camera at 37.05 Schwarzschild radii and 86.56°
 inclination, spin 0.6, and a uniform 4500 K disk. Its starting parameters draw
@@ -110,7 +110,6 @@ gargantua/
 ├── main.mjs        # renderer bootstrap, app state, interaction wiring
 ├── kerr.mjs        # single-ray integrator and path diagram
 ├── shaders.mjs     # geodesic ray tracer and display shaders
-├── starfield.mjs   # procedural background texture generation
 ├── styles.css      # HUD and loading-card styling
 ├── scripts/
 │   └── smoke.mjs   # static smoke checks run by npm run check
@@ -134,6 +133,12 @@ paths near the shadow boundary can exhaust the step budget. The projected
 path is cropped around the hole and uses the center of the chosen pixel.
 The shader also jitters samples for antialiasing and stops when the disk
 blocks almost all remaining light.
+
+At Shading 0 the disk is graded to resemble the film: a cream-white core,
+peach strands and dim orange-brown outer wisps under a cool gray haze. That
+grade, the ragged outer edge and the procedural stars are artistic choices,
+not outputs of the model. Lens flare is added in linear light before the tone
+curve, and each Compare view has its own, so neither brightens the other.
 
 The thin disk uses circular prograde emitters, procedural strands, a
 simplified zero-torque temperature profile and a blackbody color approximation.

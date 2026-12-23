@@ -1,7 +1,6 @@
 import * as THREE from "three";
 
 import { vertexShader, fragmentShader, displayFragmentShader, bloomDownsampleShader } from "./shaders.mjs";
-import { createStarfieldTexture } from "./starfield.mjs";
 import { installTools } from "../shared/tools.mjs";
 import { range, flag } from "../shared/view.mjs";
 import { showRay } from "./kerr.mjs";
@@ -53,6 +52,7 @@ const RENDER = {
     // Frame times that make the motion resolution step down or back up.
     slowFrameMs: 26,
     fastFrameMs: 18,
+    hitchFrameMs: 60,
     scaleAdjustMs: 450,
     // While the disk animates, each new jittered frame is blended into the
     // last ones with at least this weight: anti-aliasing plus a little motion
@@ -61,11 +61,10 @@ const RENDER = {
     // Glow is built from this many successively halved copies of the frame,
     // starting at a quarter of the trace resolution.
     bloomLevels: 7,
-    bloomThreshold: 0.2,
     // Letterbox ratio of the film's widescreen frames, used on screens at
-    // least this wide.
+    // least this wide. The frame has to be wide to hold the whole disk.
     cinemaAspect: 2.39,
-    cinemaMinScreenAspect: 1.3,
+    cinemaMinScreenAspect: 1.0,
 };
 
 const state = { ...DEFAULTS };
@@ -309,7 +308,9 @@ function createTarget(type) {
 // the size changed, which discards any accumulated samples.
 function resizeTargets(scale) {
     const ratio = Math.min(window.devicePixelRatio || 1, RENDER.maxPixelRatio) * scale;
-    const width = Math.max(1, Math.round(window.innerWidth * ratio));
+    // Even widths keep the Compare divider on a texel edge at every level.
+    const evenWidth = (value) => Math.max(2, 2 * Math.round(value / 2));
+    const width = evenWidth(window.innerWidth * ratio);
     const height = Math.max(1, Math.round(window.innerHeight * ratio));
     if (width === traceSize.x && height === traceSize.y) {
         return false;
@@ -321,7 +322,7 @@ function resizeTargets(scale) {
     const displayUniforms = displayMaterial.uniforms;
     bloomTargets.forEach((target, level) => {
         const divisor = 4 * 2 ** level;
-        const levelWidth = Math.max(1, Math.round(width / divisor));
+        const levelWidth = evenWidth(width / divisor);
         const levelHeight = Math.max(1, Math.round(height / divisor));
         target.setSize(levelWidth, levelHeight);
         displayUniforms[`bloom${level}`].value = target.texture;
@@ -352,6 +353,9 @@ function updateUniforms() {
     uniforms.diskTemperature.value = state.diskTemperature;
     uniforms.fieldOfView.value = state.fieldOfView;
     displayMaterial.uniforms.bloomStrength.value = state.glow;
+    displayMaterial.uniforms.realism.value = state.realism;
+    displayMaterial.uniforms.compareViews.value = state.compareViews;
+    bloomMaterial.uniforms.compareViews.value = state.compareViews;
     updateFrameAspect();
     invalidate();
 }
@@ -413,16 +417,18 @@ function halton(index, base) {
 // Steps the motion resolution toward a steady frame rate. Only frames that
 // follow directly on another frame are timed.
 function adaptMotionScale(frameMs, timestamp) {
-    if (frameMs <= 0 || frameMs > 100) {
+    if (frameMs <= 0) {
         return;
     }
-    frameTimeAverage = frameTimeAverage === 0 ? frameMs : frameTimeAverage * 0.85 + frameMs * 0.15;
+    // Capped so one hitch cannot lower the resolution but steady slow frames do.
+    const sample = Math.min(frameMs, RENDER.hitchFrameMs);
+    frameTimeAverage = frameTimeAverage === 0 ? sample : frameTimeAverage * 0.85 + sample * 0.15;
     if (timestamp - lastScaleAdjust < RENDER.scaleAdjustMs) {
         return;
     }
     let nextScale = motionScale;
     if (frameTimeAverage > RENDER.slowFrameMs) {
-        nextScale = Math.max(RENDER.minMotionScale, motionScale * 0.85);
+        nextScale = Math.max(RENDER.minMotionScale, motionScale * clamp(RENDER.slowFrameMs / frameTimeAverage, 0.5, 0.85));
     } else if (frameTimeAverage < RENDER.fastFrameMs) {
         nextScale = Math.min(1, motionScale * 1.1);
     }
@@ -503,8 +509,8 @@ function renderFrame(timestamp) {
     }
 }
 
-// Downsamples the frame through the bloom chain, keeping only bright pixels
-// at the first level.
+// Downsamples the frame through the bloom chain. Only the first level reads the
+// encoded frame; the rest are linear light.
 function renderBloom(frameTarget) {
     const uniforms = bloomMaterial.uniforms;
     let source = frameTarget;
@@ -512,7 +518,7 @@ function renderBloom(frameTarget) {
         uniforms.source.value = source.texture;
         uniforms.sourceTexel.value.set(1 / source.width, 1 / source.height);
         uniforms.resolution.value.set(target.width, target.height);
-        uniforms.threshold.value = level === 0 ? RENDER.bloomThreshold : 0;
+        uniforms.encoded.value = level === 0;
         renderer.setRenderTarget(target);
         renderer.render(bloomScene, camera);
         source = target;
@@ -896,7 +902,6 @@ async function init() {
             realism: { value: state.realism },
             diskTemperature: { value: state.diskTemperature },
             fieldOfView: { value: state.fieldOfView },
-            starfield: { value: createStarfieldTexture() },
             previousFrame: { value: null },
             blendWeight: { value: 1 },
         },
@@ -913,6 +918,8 @@ async function init() {
             frame: { value: null },
             resolution: { value: new THREE.Vector2(1, 1) },
             bloomStrength: { value: state.glow },
+            realism: { value: state.realism },
+            compareViews: { value: state.compareViews },
             frameAspect: { value: 0 },
             grainSeed: { value: 0 },
             ...Object.fromEntries(Array.from({ length: RENDER.bloomLevels }, (_, level) => [
@@ -933,7 +940,8 @@ async function init() {
             source: { value: null },
             sourceTexel: { value: new THREE.Vector2(1, 1) },
             resolution: { value: new THREE.Vector2(1, 1) },
-            threshold: { value: RENDER.bloomThreshold },
+            encoded: { value: true },
+            compareViews: { value: state.compareViews },
         },
         depthTest: false,
         depthWrite: false,

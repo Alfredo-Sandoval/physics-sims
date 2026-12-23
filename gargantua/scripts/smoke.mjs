@@ -10,7 +10,6 @@ const files = {
     css: read("styles.css"),
     main: read("main.mjs"),
     shaders: read("shaders.mjs"),
-    starfield: read("starfield.mjs"),
 };
 
 const checks = [];
@@ -65,11 +64,12 @@ check(
     /\.hud\s*\{[\s\S]*max-height:[^;]+;/.test(files.css) &&
         /\.hud__inner\s*\{[\s\S]*overflow-y:\s*auto;/.test(files.css),
 );
+const displayShader = files.shaders.slice(files.shaders.indexOf("export const displayFragmentShader"));
 check(
-    "starfield adapts its texture profile",
-    files.starfield.includes("getStarfieldProfile") &&
-        files.starfield.includes("deviceMemory") &&
-        files.starfield.includes("matchMedia"),
+    "lens flare is added in linear light, before the tone curve",
+    displayShader.indexOf("color += mix(") > 0 &&
+        displayShader.indexOf("color += mix(") < displayShader.indexOf("color = tonemap(color)") &&
+        !traceShader.includes("tonemap("),
 );
 
 const failures = checks.filter((result) => !result.passed);
