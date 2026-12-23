@@ -126,7 +126,7 @@ function createDots(asteroids) {
 
 // An icosphere with broad lumps and bowl-shaped craters. Faces share their corners, which
 // keeps the surface sealed and its shading smooth.
-function createRockGeometry(random, roughness, { detail = 7, craterCount = 22, smallest = 0.16 } = {}) {
+export function createRockGeometry(random, roughness, { detail = 7, craterCount = 22, smallest = 0.16 } = {}) {
   const direction = () => new THREE.Vector3().setFromSphericalCoords(1, Math.acos(random.range(-1, 1)), random.range(0, 2 * Math.PI));
   const lumps = Array.from({ length: 7 }, () => ({ at: direction(), width: random.range(0.5, 0.9), height: roughness * random.range(-0.3, 0.35) }));
   // Rounder bodies get smaller, shallower craters.

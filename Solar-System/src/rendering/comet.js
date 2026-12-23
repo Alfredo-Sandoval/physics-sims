@@ -1,13 +1,20 @@
 import * as THREE from "three";
 import { ORBIT_SCALE_FACTOR } from "../core/config.js";
 import { createRandom } from "../core/random.js";
+import { eclipticToScene } from "../simulation/frames.js";
 import { flightStateAt } from "../simulation/flightPosition.js";
+import { createRockGeometry } from "./belts/asteroidBelt.js";
 import { createDotTexture } from "./markers.js";
 
 const DUST_GRAINS = 24000, GAS_PUFFS = 7000;
 const DUST_DAYS = 110; // dust older than this has faded out
 const TRACK_POINTS = 25; // where the comet was over those days
 const GAS_TAIL_AU = 0.75; // at full strength
+const NUCLEUS_KM = [14.9, 8.2]; // measured by Giotto in 1986
+const NUCLEUS_RADIUS = 0.25; // drawn far larger than life, as the planets are
+const JET_PUFFS = 2200, JET_LIFE = 1.3; // a puff's life, in radians of the nucleus' spin
+// The nucleus turns every 2.2 days. That would blur, so on screen a turn takes at least this long.
+const TURN_DAYS = 2.2, MIN_TURN_SECONDS = 16;
 const FULL_RATE = 3.2; // water loss at Halley's closest point, where 1 AU is 1
 
 /**
@@ -87,18 +94,63 @@ const GAS = `${SHARED}
     p += outward * far + side * width * (ray + ripple * along + 0.12 * position.x)
        + up * width * (0.55 * sin(ray * 9.0) + 0.12 * position.y);
     float knots = 0.65 + 0.35 * sin(left * 4.3 + ray * 7.0);
-    place(p - track[0], 0.5 + 3.2 * along, 0.085 * pow(1.0 - along, 1.4) * knots * strength,
+    place(p - track[0], 0.5 + 3.2 * along, 0.085 * pow(1.0 - along, 1.4) * knots * pow(strength, 1.7),
       mix(vec3(0.55, 0.85, 1.0), vec3(0.22, 0.42, 1.0), min(1.0, 2.0 * along)));
   }`;
 
-/** Halley's glowing head and its two tails. Lengths are real; brightness is illustrative. */
+// Gas bursts from a few vents where the Sun shines on them, lifting dust with it. Sunlight
+// then pushes the dust back past the nucleus, which is how the tail begins.
+const JETS = `
+  uniform float turn, jets, pixelsPerUnit;
+  uniform vec3 axis, outward;
+  attribute vec3 vent;
+  attribute float seed;
+  varying vec4 tint;
+  vec3 spun(vec3 v, float a) { return v * cos(a) + cross(axis, v) * sin(a) + axis * dot(axis, v) * (1.0 - cos(a)); }
+  void main() {
+    float age = fract(seed + turn / ${JET_LIFE});
+    vec3 from = spun(vent, turn - age * ${JET_LIFE}); // where the vent pointed then
+    float lit = smoothstep(-0.35, 0.7, dot(from, -outward));
+    vec3 p = from * ${(0.8 * NUCLEUS_RADIUS).toFixed(2)} + (from + (0.08 + 0.2 * age) * position) * (0.5 + 1.3 * jets) * age
+      + outward * 1.9 * age * age;
+    vec4 seen = modelViewMatrix * vec4(p, 1.0);
+    float real = mix(0.05, 0.6, age) * pixelsPerUnit / max(-seen.z, 0.1);
+    gl_PointSize = clamp(real, 2.0, 300.0);
+    tint = vec4(mix(vec3(1.0, 0.97, 0.9), vec3(0.8, 0.9, 1.0), age), 0.17 * jets * lit * smoothstep(0.0, 0.06, age) * pow(1.0 - age, 1.6) * clamp(real / gl_PointSize, 0.15, 1.0));
+    gl_Position = tint.a < 0.002 ? vec4(2.0, 2.0, 2.0, 1.0) : projectionMatrix * seen;
+  }`;
+
+// Halley is a dark, cratered peanut about twice as long as it is wide.
+function createNucleus(random) {
+  const geometry = createRockGeometry(random, 0.45, { detail: 26, craterCount: 90, smallest: 0.07 });
+  const position = geometry.getAttribute("position");
+  const [long, wide] = NUCLEUS_KM.map((km) => km / Math.cbrt(NUCLEUS_KM[0] * NUCLEUS_KM[1] ** 2));
+  for (let i = 0; i < position.count; i++) {
+    const x = position.getX(i), waist = wide * (1.06 - 0.24 * Math.exp(-(((x - 0.12) / 0.34) ** 2)));
+    position.setXYZ(i, x * long, position.getY(i) * waist, position.getZ(i) * waist);
+  }
+  geometry.computeVertexNormals();
+  const material = new THREE.MeshStandardMaterial({ color: 0x8d8478, roughness: 1, metalness: 0 });
+  // The ride looks toward the Sun, at the night side. A little light from the camera shows its shape.
+  material.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace("#include <opaque_fragment>",
+      "outgoingLight += diffuseColor.rgb * vec3(0.25, 0.26, 0.29) * saturate(dot(normal, normalize(vViewPosition + vec3(-0.9, 1.2, 0.0))));\n#include <opaque_fragment>");
+  };
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.name = "CometNucleus";
+  mesh.scale.setScalar(NUCLEUS_RADIUS);
+  mesh.raycast = () => {};
+  return mesh;
+}
+
+/** Halley's nucleus, its glowing head and its two tails. Tail lengths are real; brightness is illustrative. */
 export function createComet(name, samples) {
   const random = createRandom("comet:" + name);
   const track = Array.from({ length: TRACK_POINTS }, () => new THREE.Vector3());
   const pace = Array.from({ length: TRACK_POINTS }, () => new THREE.Vector3());
   const uniforms = { track: { value: track }, pace: { value: pace }, pixelsPerUnit: { value: 1 }, strength: { value: 0 }, days: { value: 0 } };
 
-  function sprites(count, vertexShader, attributes) {
+  function sprites(count, vertexShader, attributes, uniformsUsed = uniforms) {
     const geometry = new THREE.BufferGeometry();
     const jitter = () => random() + random() + random() - 1.5;
     geometry.setAttribute("position", new THREE.BufferAttribute(Float32Array.from({ length: 3 * count }, jitter), 3));
@@ -106,7 +158,7 @@ export function createComet(name, samples) {
       geometry.setAttribute(key, new THREE.BufferAttribute(Float32Array.from({ length: count }, () => value()), 1));
     }
     const points = new THREE.Points(geometry, new THREE.ShaderMaterial({
-      uniforms, vertexShader, fragmentShader: SOFT_SPRITE, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+      uniforms: uniformsUsed, vertexShader, fragmentShader: SOFT_SPRITE, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
     }));
     points.frustumCulled = false; // positions exist only on the GPU
     points.renderOrder = 3;
@@ -142,6 +194,14 @@ export function createComet(name, samples) {
     glow(5, [[0, "rgba(255,255,250,1)"], [0.3, "rgba(220,255,240,.55)"], [1, "rgba(150,255,220,0)"]]),
   ];
 
+  const rock = createNucleus(random);
+  const axis = new THREE.Vector3(0.35, 0.9, 0.25).normalize(), upright = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), axis);
+  const jetUniforms = { turn: { value: 0 }, jets: { value: 0 }, pixelsPerUnit: uniforms.pixelsPerUnit, axis: { value: axis }, outward: { value: new THREE.Vector3(1, 0, 0) } };
+  const jets = sprites(JET_PUFFS, JETS, {}, jetUniforms);
+  const vents = Array.from({ length: 9 }, (_, i) => new THREE.Vector3().setFromSphericalCoords(1, Math.acos(random.range(-0.8, 0.8)), i * 2.4));
+  jets.geometry.setAttribute("vent", new THREE.BufferAttribute(new Float32Array(Array.from({ length: JET_PUFFS }, (_, i) => vents[i % vents.length].toArray()).flat()), 3));
+  jets.name = "CometJets";
+
   // A dot of constant screen size keeps the bare comet findable in deep space.
   const nucleus = new THREE.Points(
     new THREE.BufferGeometry().setAttribute("position", new THREE.BufferAttribute(new Float32Array(3), 3)),
@@ -158,17 +218,66 @@ export function createComet(name, samples) {
   nucleus.renderOrder = 4;
   nucleus.name = name;
   // The camera controller frames displayRadius; it is a viewing size, not a real one.
-  nucleus.userData = { name, type: "comet", displayRadius: 3 };
+  nucleus.userData = { name, type: "comet", displayRadius: 2, rideOffset };
+  nucleus.onBeforeRender = (renderer, _scene, camera) => {
+    const radiusPx = NUCLEUS_RADIUS * renderer.domElement.clientHeight / 2 * camera.projectionMatrix.elements[5] / camera.position.distanceTo(nucleus.position);
+    nucleus.material.opacity = 1 - THREE.MathUtils.smoothstep(radiusPx, 2, 6); // the nucleus itself takes over
+  };
 
   const tails = new THREE.Group();
   tails.name = "CometTails";
   tails.add(dust, gas, ...heads);
+
+  const outward = jetUniforms.outward.value, ahead = new THREE.Vector3(), above = new THREE.Vector3();
+  let reach = 0, lastDay = null, lastTime = 0;
+  // How much of its tails the comet shows, 0 to 1. The dust outlasts the burst that made it.
+  const showing = (jd) => {
+    const [now, before] = [0, 45].map((ago) => { const { x, y, z } = flightStateAt(samples, jd - ago); return tailStrength(Math.hypot(x, y, z)); });
+    return (now ** 4 + (0.8 * before) ** 4) ** 0.25;
+  };
+  /**
+   * Where to watch the ride from, relative to the comet: close behind the bare nucleus
+   * with the Sun ahead, then back and to the side as the tails grow. The Sun stays at the
+   * same angle from the comet on screen, until the comet is nearly beside it.
+   */
+  function rideOffset(aspect, out) {
+    const { degToRad, lerp, smoothstep } = THREE.MathUtils;
+    const tall = aspect < 1; // the Sun goes above the comet instead of beside it
+    const distance = 2.6 + 128 * reach * Math.max(1, 1.1 / aspect);
+    const sunAngle = degToRad(tall ? 11 : 27), sunDistance = nucleus.position.length();
+    const across = distance * Math.sin(sunAngle) / sunDistance;
+    const behind = sunAngle + Math.asin(across / (1 + (across / 0.8) ** 4) ** 0.25); // levels off smoothly at 0.8
+    const lift = degToRad(tall ? 72 : lerp(10, 48, smoothstep(reach, 0, 0.9)));
+    return out.copy(outward).multiplyScalar(Math.cos(behind))
+      .addScaledVector(ahead, Math.sin(behind) * Math.cos(lift)).addScaledVector(above, Math.sin(behind) * Math.sin(lift))
+      .multiplyScalar(distance);
+  }
+
   return {
-    nucleus, tails,
+    nucleus, tails, bodies: [rock, jets],
     /** Call after moving the nucleus to this date. */
     update(jd) {
-      const { x, y, z } = flightStateAt(samples, jd);
+      const { x, y, z, vx, vy, vz } = flightStateAt(samples, jd);
       const strength = tailStrength(Math.hypot(x, y, z));
+      eclipticToScene(x, y, z, outward).normalize();
+      eclipticToScene(vx, vy, vz, ahead).addScaledVector(outward, -ahead.dot(outward)).normalize();
+      above.crossVectors(outward, ahead);
+      if (above.y < 0) above.negate();
+      reach = showing(jd);
+
+      const now = performance.now(), seconds = Math.min(0.1, (now - lastTime) / 1000);
+      const turned = lastDay === null ? 0 : (jd - lastDay) / TURN_DAYS;
+      const most = seconds / MIN_TURN_SECONDS;
+      jetUniforms.turn.value += 2 * Math.PI * Math.max(-most, Math.min(most, turned));
+      lastDay = jd; lastTime = now;
+      rock.position.copy(nucleus.position);
+      rock.quaternion.setFromAxisAngle(axis, jetUniforms.turn.value).multiply(upright);
+      jets.position.copy(nucleus.position);
+      // The sixth root spreads a millionfold rise in boiled-off ice over the way in. Halley's
+      // first haze was seen near 6 AU, and here the jets start to show at about 5.
+      jetUniforms.jets.value = Math.min(1, waterRate(Math.hypot(x, y, z))) ** (1 / 6);
+      jets.visible = jetUniforms.jets.value > 0.04;
+
       tails.position.copy(nucleus.position);
       tails.visible = strength > 0.01;
       if (!tails.visible) return;

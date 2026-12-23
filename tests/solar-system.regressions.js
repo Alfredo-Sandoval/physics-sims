@@ -659,6 +659,7 @@ export async function checkMoonSpeeds(win, { assert, wait, waitFor, nextDraw, ap
 
 export async function checkCometRide(win, { assert, waitFor, nextDraw, state, playback }) {
   const doc = win.document;
+  const THREE = await win.eval('import("three")');
   const before = { days: state.simulatedDays, speed: playback.getResumeSpeed(), camera: state.camera.position.clone() };
   win.__solarSystemLearningTools.api.openCommandPalette("halley");
   doc.querySelector(".learning-tools-result").click();
@@ -686,12 +687,17 @@ export async function checkCometRide(win, { assert, waitFor, nextDraw, state, pl
   doc.getElementById("togglePlaybackBtn").click();
 
   const slider = doc.getElementById("flightProgress");
-  // Just outside 5 AU, so the ride itself brings the comet in.
+  // Close enough that the ride itself soon brings the comet to life.
   while (parseFloat(doc.getElementById("flightDistance").textContent) > 5.4) {
     slider.value = String(slider.valueAsNumber + 0.5);
     slider.dispatchEvent(new win.Event("input", { bubbles: true }));
   }
-  await waitFor(() => state.followTarget === comet, "the camera joins the comet as its ice starts to boil");
+  await waitFor(() => state.followTarget === comet, "the camera joins the comet after a look at its path");
+  const onScreen = (position) => { const at = position.clone().project(state.camera); return Math.abs(at.x) < 1 && Math.abs(at.y) < 1 && at.z < 1; };
+  const away = () => state.camera.position.distanceTo(comet.position);
+  await waitFor(() => !state.frameRequested, "the camera arrives behind the comet");
+  assert(onScreen(comet.position) && onScreen(new THREE.Vector3()), "the ride looks past the nucleus toward the Sun");
+  assert(away() < 10, `the ride starts close to the nucleus (${away().toFixed(1)} units)`);
   await waitFor(() => tails.visible, "its tails appear on the way in");
 
   const stops = [...doc.querySelectorAll("#flightStops button")];
@@ -702,6 +708,11 @@ export async function checkCometRide(win, { assert, waitFor, nextDraw, state, pl
 
   stops.find((button) => button.textContent === "Rounds the Sun").click();
   await waitFor(() => !state.frameRequested, "the camera frames the comet beside the Sun");
+  assert(onScreen(comet.position) && onScreen(new THREE.Vector3()) && away() > 100, "the camera backs away to take in the tails and the Sun");
+  const watching = away();
+  await nextDraw(() => { state.camera.position.sub(comet.position).multiplyScalar(1.5).add(comet.position); state.controls.dispatchEvent({ type: "change" }); });
+  await nextDraw(() => state.controls.dispatchEvent({ type: "change" }));
+  assert(Math.abs(away() / watching - 1.5) < 0.01, "the ride keeps the zoom its viewer chose");
   // The gas tail is placed on the GPU. It must point away from the Sun, and only that way.
   const outward = comet.position.clone().normalize();
   const beside = [1, -1].map((way) => comet.position.clone().addScaledVector(outward, way * 22));
@@ -727,8 +738,8 @@ export async function checkCometRide(win, { assert, waitFor, nextDraw, state, pl
     return blue;
   };
   const without = await look(false), withGas = await look(true);
-  const [away, toward] = withGas.map((value, i) => value - without[i]);
-  assert(away > 40 && toward < 10, `the gas tail points away from the Sun (${away} brighter there, ${toward} on the sunward side)`);
+  const [antisunward, sunward] = withGas.map((value, i) => value - without[i]);
+  assert(antisunward > 40 && sunward < 10, `the gas tail points away from the Sun (${antisunward} brighter there, ${sunward} on the sunward side)`);
 
   doc.getElementById("flightClose").click();
   assert(!state.scene.getObjectByName("CometTails") && Math.abs(state.simulatedDays - before.days) < 1e-6 &&

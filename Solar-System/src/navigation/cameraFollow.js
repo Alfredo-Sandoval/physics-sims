@@ -55,6 +55,22 @@ export class CameraFollowController {
     this.turn = new Quaternion();
     this.rotation = new Quaternion();
     this.offset = new Vector3();
+    this.riding = false;
+  }
+
+  // Some targets, such as a comet, choose where they are watched from as they move. The
+  // user can still zoom, or turn the view and keep it turned; panning away ends the ride.
+  ride({ camera, controls, followTarget }) {
+    const seen = this.translation.subVectors(camera.position, controls.target);
+    const distance = seen.length(), last = this.offset.length();
+    if (controls.target.distanceTo(this.position) > 1e-3 * distance) { this.riding = false; return; }
+    if (Math.abs(distance / last - 1) > 1e-4) this.zoom *= distance / last;
+    if (seen.angleTo(this.offset) > 1e-3) this.turned = true;
+    followTarget.userData.rideOffset(camera.aspect, this.offset);
+    const range = this.offset.length() * this.zoom;
+    if (this.turned) this.offset.copy(seen);
+    this.offset.setLength(Math.max(range, controls.minDistance));
+    camera.position.copy(controls.target).add(this.offset);
   }
 
   resizeFrame(state) {
@@ -83,9 +99,17 @@ export class CameraFollowController {
     this.target = target;
     this.lastPosition.copy(this.position);
 
-    if (!state.frameRequested) return this.resizeFrame(state);
+    const ownView = target.userData.rideOffset;
+    // A scroll or drag stops other approaches where they are. Stopping this one would leave
+    // the camera between places for the whole ride, so it always finishes.
+    const arriving = ownView && this.requestId === state.followRequestId && this.elapsed < this.duration;
+    if (!state.frameRequested && !arriving) {
+      if (this.riding && this.requestId === state.followRequestId) return this.ride(state);
+      this.riding = false;
+      return ownView ? undefined : this.resizeFrame(state);
+    }
     if (this.requestId !== state.followRequestId || this.aspect !== camera.aspect) {
-      this.fittedDistance = framingDistance(state);
+      this.fittedDistance = ownView ? ownView(camera.aspect, this.direction).length() : framingDistance(state);
       this.aspect = camera.aspect;
     }
     if (this.requestId !== state.followRequestId) {
@@ -100,6 +124,15 @@ export class CameraFollowController {
       this.turn.setFromUnitVectors(this.startDirection, this.direction.normalize());
       this.travel = this.position.distanceTo(this.startAim);
       this.duration = 0.6 + Math.min(0.65, Math.log1p(this.travel / this.fittedDistance) * 0.12);
+      // From a view that already takes in a tiny target, zoom at an even rate. The usual
+      // glide would keep it a dot until the last few frames.
+      this.zoomsIn = Boolean(ownView) && this.startDistance > Math.max(this.travel, 4 * this.fittedDistance);
+      if (this.zoomsIn) this.duration = 2.6;
+    }
+    if (ownView) {
+      ownView(camera.aspect, this.direction);
+      this.fittedDistance = this.direction.length();
+      this.turn.setFromUnitVectors(this.startDirection, this.direction.normalize());
     }
     // Orbit between viewing directions, pulling back during long crossings. The
     // destination continues to move with simulation time throughout the flight.
@@ -107,11 +140,21 @@ export class CameraFollowController {
     const t = reducedMotion ? 1 : Math.min(1, this.elapsed / this.duration);
     const u = t * t * (3 - 2 * t);
     const arc = this.travel * u * (1 - u);
-    const range = this.startDistance * (1 - u) + this.fittedDistance * u + arc;
-    controls.target.lerpVectors(this.startAim, this.position, u);
+    let range = this.startDistance * (1 - u) + this.fittedDistance * u + arc, there = u;
+    if (this.zoomsIn) {
+      range = this.startDistance * (this.fittedDistance / this.startDistance) ** u;
+      there = (this.startDistance - range) / (this.startDistance - this.fittedDistance);
+    }
+    controls.target.lerpVectors(this.startAim, this.position, there);
     this.rotation.identity().slerp(this.turn, u);
     this.offset.copy(this.startDirection).applyQuaternion(this.rotation);
     camera.position.copy(controls.target).addScaledVector(this.offset, range);
-    if (t === 1) cancelCameraFraming();
+    if (t < 1) return;
+    cancelCameraFraming();
+    this.elapsed = this.duration;
+    this.riding = Boolean(ownView);
+    this.zoom = 1;
+    this.turned = reducedMotion;
+    this.offset.subVectors(camera.position, controls.target);
   }
 }

@@ -36,11 +36,23 @@ function createCraft(name) {
 export function createFlightPath(scene, name, samples, comet = null) {
   const group = new THREE.Group();
   group.name = "FlightPath";
-  const points = samples.map(([, x, y, z]) =>
-    eclipticToScene(x, y, z, new THREE.Vector3()).multiplyScalar(ORBIT_SCALE_FACTOR));
+  // The camera rides right beside a comet, close enough to see a gap between its curved
+  // course and straight lines from row to row.
+  const steps = comet ? 10 : 1;
+  const days = samples.flatMap(([jd], i) => i === samples.length - 1 ? [jd]
+    : Array.from({ length: steps }, (_, k) => jd + k / steps * (samples[i + 1][0] - jd)));
+  const points = days.map((jd) => {
+    const { x, y, z } = flightStateAt(samples, jd);
+    return eclipticToScene(x, y, z, new THREE.Vector3()).multiplyScalar(ORBIT_SCALE_FACTOR);
+  });
+  // A comet's path has no real ends, so it fades out over the first and last few years.
+  const fades = comet && new THREE.Float32BufferAttribute(days.flatMap((jd) =>
+    [1, 1, 1, Math.min(1, (jd - days[0]) / 2500, (days.at(-1) - jd) / 2500)]), 4);
   const line = (opacity) => {
-    const object = new THREE.Line(new THREE.BufferGeometry().setFromPoints(points),
-      new THREE.LineBasicMaterial({ color: comet ? COMET_PATH_COLOR : PATH_COLOR, transparent: true, opacity, depthWrite: false, toneMapped: false }));
+    const geometry = new THREE.BufferGeometry().setFromPoints(points);
+    if (fades) geometry.setAttribute("color", fades);
+    const object = new THREE.Line(geometry,
+      new THREE.LineBasicMaterial({ vertexColors: Boolean(fades), color: comet ? COMET_PATH_COLOR : PATH_COLOR, transparent: true, opacity, depthWrite: false, toneMapped: false }));
     object.frustumCulled = false;
     object.renderOrder = 2;
     group.add(object);
@@ -52,7 +64,7 @@ export function createFlightPath(scene, name, samples, comet = null) {
 
   const craft = comet?.nucleus ?? createCraft(name);
   group.add(craft);
-  if (comet) group.add(comet.tails);
+  if (comet) group.add(comet.tails, ...comet.bodies);
   scene.add(group);
 
   return {
@@ -61,10 +73,11 @@ export function createFlightPath(scene, name, samples, comet = null) {
     moveTo(jd) {
       const state = flightStateAt(samples, jd);
       eclipticToScene(state.x, state.y, state.z, craft.position).multiplyScalar(ORBIT_SCALE_FACTOR);
-      points.slice(0, state.index + 1).forEach((point, i) => flownPositions.setXYZ(i, point.x, point.y, point.z));
-      flownPositions.setXYZ(state.index + 1, craft.position.x, craft.position.y, craft.position.z);
+      const past = Math.max(1, Math.min(days.length - 1, days.findIndex((day) => day > jd) >>> 0));
+      points.slice(0, past).forEach((point, i) => flownPositions.setXYZ(i, point.x, point.y, point.z));
+      flownPositions.setXYZ(past, craft.position.x, craft.position.y, craft.position.z);
       flownPositions.needsUpdate = true;
-      flown.geometry.setDrawRange(0, state.index + 2);
+      flown.geometry.setDrawRange(0, past + 1);
       comet?.update(jd);
       return state;
     },

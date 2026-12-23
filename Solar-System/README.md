@@ -44,9 +44,10 @@ Open <http://localhost:8888/Solar-System/>. The dependencies are bundled.
   separate scale.
 - **Spacecraft in 3D** — fly the recorded Voyager 2, Cassini and New Horizons
   paths among the moving planets, follow the craft, or jump to a flyby
-- **Halley's Comet** — ride its next visit from beyond Neptune, past the Sun on
-  28 July 2061 and within 0.055 AU of Venus three weeks later. Its two tails are
-  simulated from the path. Search for it, or choose it in Explore
+- **Halley's Comet** — ride behind its tumbling nucleus from beyond Neptune, past
+  the Sun on 28 July 2061 and within 0.055 AU of Venus three weeks later. Its jets
+  start as it nears the Sun, and its two tails are simulated from the path. Search
+  for it, or choose it in Explore
 - **Distant planets stay visible** — a dot of constant screen size takes over
   when a planet covers less than about three pixels
 - **Focus mode** — dim the rest of the scene to highlight a selected body
@@ -147,8 +148,11 @@ slows, and their orbit lines stay. The dust tail follows
 24,000 grains, each released at the comet's position up to 110 days earlier and
 pushed back by sunlight according to its size. The gas tail blows outward at
 400 km/s. Both fade with the ice's sublimation rate, using the constants JPL lists
-for Halley. Tail lengths share the orbits' AU scale; the head is enlarged, and
-brightness, colors and the gas tail's 0.75 AU length are illustrative. Run
+for Halley. Tail lengths share the orbits' AU scale; brightness, colors and the gas
+tail's 0.75 AU length are illustrative. The nucleus keeps the 14.9 × 8.2 km
+proportions Giotto measured, drawn far larger than life. Its real 2.2-day turn is
+slowed to 16 seconds or more, and its craters and vents are invented. The camera
+keeps the Sun in view and backs away as the tails grow; you can still zoom or turn it. Run
 `scripts/build_comet.py` to fetch the path again.
 
 The three sampled paths in `data/flights.js` come from the

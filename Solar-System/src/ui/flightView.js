@@ -16,7 +16,7 @@ const FOLLOW_DISTANCE = 130;
 const COMET_PACE = 7;
 const COMET_TOP_PACE = 730; // two years a second, where Jupiter still takes six seconds per lap
 const COMET_START_AU = 33; // just beyond Neptune, skipping the slow years farther out
-const COMET_JOIN_AU = 5; // the camera swoops in as the ice starts to boil
+const COMET_JOIN_AU = 29; // after a few seconds' look at the whole path, the camera joins the comet
 const byId = (id) => document.getElementById(id);
 const julianDay = (date) => Date.parse(date + "T12:00:00Z") / 86400000 + 2440587.5;
 const isoDate = (jd) => new Date((jd - 2440587.5) * 86400000).toISOString().slice(0, 10);
@@ -111,7 +111,7 @@ export function setupFlightView({ epochJD, modes }) {
     byId("flight-title").textContent = name;
     byId("flightInterval").textContent = active.comet ? "Speed" : `Speed (${samples[1][0] - samples[0][0]}-day average)`;
     byId("flightNote").textContent = active.comet
-      ? "JPL Horizons prediction for its next visit. Tail lengths share the orbits’ AU scale and their shapes are simulated. The head is enlarged, and brightness is illustrative. Planets and asteroids circling too fast to see are hidden until time slows."
+      ? "JPL Horizons prediction for its next visit. The tails are simulated on the orbits’ AU scale. The nucleus has its measured proportions but is enlarged, and its spin is slowed. Craters, jets and brightness are illustrative. Planets circling too fast to see are hidden until time slows."
       : "JPL Horizons positions joined by straight lines. Distances share the orbits’ AU scale; planets are enlarged.";
     progress.step = active.comet ? "any" : "1";
     progress.min = String(toProgress(first));
